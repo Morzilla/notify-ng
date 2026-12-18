@@ -10,6 +10,7 @@ import QtQuick
 import QtQml
 import QtQuick.Layouts
 import QtQuick.Shapes
+import QtQuick.Effects
 
 import org.kde.kirigami as Kirigami
 import org.kde.coreaddons as KCoreAddons
@@ -94,14 +95,35 @@ Item {
     implicitHeight: hasChart ? Kirigami.Units.gridUnit * 3.5 : progressRow.implicitHeight
     Layout.minimumHeight: implicitHeight
 
+    // the band's shape, for cutting what is drawn in it
+    Item {
+        id: bandShape
+        anchors.fill: band
+        visible: false
+        layer.enabled: true
+        layer.smooth: true
+        Rectangle {
+            anchors.fill: parent
+            radius: band.radius
+            color: "black"
+        }
+    }
+
     Rectangle {
         id: band
         anchors.fill: parent
         visible: root.hasChart
         radius: Kirigami.Units.cornerRadius
         color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
-        clip: true
         opacity: root.enabled ? 1 : 0.5
+        // (clip cuts square corners: what is drawn inside is cut to the band's round shape instead)
+        layer.enabled: visible
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: bandShape
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
 
         Item {
             id: chart
