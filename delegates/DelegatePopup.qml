@@ -43,8 +43,8 @@ BaseDelegate {
         Layout.columnSpan: delegateRoot.__firstColumn + 2
         bottomPadding: 0
         // We want the close button borders to touch popup borders
-        leftPadding: Layout.mirrored ? -delegateRoot.modelInterface.popupLeftPadding : delegateRoot.ngInset
-        rightPadding: Layout.mirrored ? delegateRoot.ngInset : -delegateRoot.modelInterface.popupRightPadding
+        leftPadding: delegateRoot.ngInset // (NG: in from the edge like the rest, its buttons too)
+        rightPadding: delegateRoot.ngInset
 
         // HACK PlasmoidHeading is a QQC2 Control which accepts left mouse button by default,
         // which breaks the popup default action mouse handler, cf. QTBUG-89785
