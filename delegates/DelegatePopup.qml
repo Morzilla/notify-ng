@@ -32,7 +32,7 @@ BaseDelegate {
     Accessible.role: Accessible.Notification
 
     // NG: the content a little further in from the popup's edge than the frame puts it, the same for all of it
-    readonly property int ngInset: Kirigami.Units.smallSpacing * 2
+    readonly property int ngInset: Kirigami.Units.smallSpacing // (with Breeze NG's popup frame of 8 px: 12 from the edge in all)
     // NG: a job going on, in a popup: its name large, and how far it has come beside it, large and in the accent (L1)
     readonly property bool ngBigJob: !modelInterface.inHistory
         && modelInterface.notificationType === NotificationManager.Notifications.JobType
