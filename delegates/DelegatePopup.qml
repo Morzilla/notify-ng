@@ -31,6 +31,9 @@ BaseDelegate {
 
     Accessible.role: Accessible.Notification
 
+    // NG: the content a little further in from the popup's edge than the frame puts it, the same for all of it
+    readonly property int ngInset: Kirigami.Units.smallSpacing * 2
+
     readonly property int __firstColumn: modelInterface.urgency === NotificationManager.Notifications.CriticalUrgency ? 1 : 0
 
     PlasmaExtras.PlasmoidHeading {
@@ -40,8 +43,8 @@ BaseDelegate {
         Layout.columnSpan: delegateRoot.__firstColumn + 2
         bottomPadding: 0
         // We want the close button borders to touch popup borders
-        leftPadding: Layout.mirrored ? -delegateRoot.modelInterface.popupLeftPadding : 0
-        rightPadding: Layout.mirrored ? 0 : -delegateRoot.modelInterface.popupRightPadding
+        leftPadding: Layout.mirrored ? -delegateRoot.modelInterface.popupLeftPadding : delegateRoot.ngInset
+        rightPadding: Layout.mirrored ? delegateRoot.ngInset : -delegateRoot.modelInterface.popupRightPadding
 
         // HACK PlasmoidHeading is a QQC2 Control which accepts left mouse button by default,
         // which breaks the popup default action mouse handler, cf. QTBUG-89785
@@ -101,6 +104,8 @@ BaseDelegate {
         id: summary
         // Base layout intentionally has no row spacing, so add top padding here when needed
         Layout.topMargin: delegateRoot.hasBodyText || icon.visible ? Kirigami.Units.smallSpacing : 0
+        Layout.leftMargin: delegateRoot.ngInset
+        Layout.rightMargin: icon.visible ? 0 : delegateRoot.ngInset
         Layout.fillWidth: true
         Layout.row: 2
         Layout.column: delegateRoot.__firstColumn
@@ -118,6 +123,7 @@ BaseDelegate {
         id: icon
         // Base layout intentionally has no row spacing, so add top padding here
         Layout.topMargin: Kirigami.Units.smallSpacing
+        Layout.rightMargin: delegateRoot.ngInset
         Layout.row: 2
         Layout.column: delegateRoot.__firstColumn + 1
         Layout.rowSpan: 2
@@ -127,6 +133,8 @@ BaseDelegate {
     KQuickControlsAddons.MouseEventListener {
         // Base layout intentionally has no row spacing, so add top padding here when needed
         Layout.topMargin: summary.visible ? 0 : Kirigami.Units.smallSpacing
+        Layout.leftMargin: delegateRoot.ngInset
+        Layout.rightMargin: icon.visible ? 0 : delegateRoot.ngInset
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.row: summary.visible ? 3 : 2
@@ -163,6 +171,8 @@ BaseDelegate {
     Components.FooterLoader {
         id: footerLoader
         Layout.fillWidth: true
+        Layout.leftMargin: delegateRoot.ngInset
+        Layout.rightMargin: delegateRoot.ngInset
         Layout.row: 4
         Layout.column: delegateRoot.__firstColumn
         Layout.columnSpan: 2

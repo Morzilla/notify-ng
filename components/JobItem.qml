@@ -173,6 +173,8 @@ ColumnLayout {
             source: jobItem.iconFor(jobItem.lastPart(jobItem.current))
             implicitWidth: Kirigami.Units.iconSizes.medium
             implicitHeight: Kirigami.Units.iconSizes.medium
+            // (a file icon is drawn with some room around it: moved left by that room, its picture lines up with the text)
+            Layout.leftMargin: -Math.round(implicitWidth / 10)
         }
         ColumnLayout {
             Layout.fillWidth: true
