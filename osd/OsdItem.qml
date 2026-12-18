@@ -105,6 +105,18 @@ RowLayout {
                 radius: height / 2
                 width: Math.round(parent.width * Math.min(1, Math.max(0, root.value / Math.max(1, root.osdMaxValue))))
                 color: root.value > 125 ? Kirigami.Theme.negativeTextColor : root.value > 100 ? Kirigami.Theme.neutralTextColor : root.accent
+                // (up to 100 %: a gradient from the accent to the next hue, as Breeze NG's sliders; it spans the whole
+                // band, half way half of it shows)
+                gradient: root.value > 100 ? null : bandGradient
+                Gradient {
+                    id: bandGradient
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: root.accent }
+                    GradientStop {
+                        position: Math.max(0.01, root.osdMaxValue / Math.max(1, root.value))
+                        color: Qt.hsla((root.accent.hslHue + 0.17) % 1, root.accent.hslSaturation, root.accent.hslLightness, 1)
+                    }
+                }
                 Behavior on width {
                     NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
                 }

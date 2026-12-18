@@ -186,6 +186,33 @@ RowLayout {
 
         onClicked: headingButtons.modelInterface.closeClicked()
 
+        // NG: the time left before the popup goes, as a ring round the close button that empties: it says what it is
+        // (when this closes by itself) where it belongs. It was a line two pixels high under the heading.
+        Canvas {
+            id: timeRing
+            readonly property bool shown: !headingButtons.modelInterface.inHistory && headingButtons.modelInterface.timeout > 0
+                && Notifications.Globals.notificationSettings.showPopupTimeout
+            readonly property real share: shown ? Math.max(0, Math.min(1, headingButtons.modelInterface.remainingTime / headingButtons.modelInterface.timeout)) : 0
+            readonly property color accent: Kirigami.Theme.hoverColor
+            anchors.centerIn: parent
+            width: Math.min(parent.width, parent.height) - 2
+            height: width
+            visible: shown
+            onShareChanged: requestPaint()
+            onAccentChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.reset();
+                const c = width / 2, r = width / 2 - 1.5;
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = Qt.alpha(Kirigami.Theme.textColor, 0.12);
+                ctx.beginPath(); ctx.arc(c, c, r, 0, 2 * Math.PI); ctx.stroke();
+                ctx.strokeStyle = accent;
+                ctx.lineCap = "round";
+                ctx.beginPath(); ctx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * share); ctx.stroke();
+            }
+        }
+
         PlasmaComponents3.ToolTip {
             id: closeButtonToolTip
             text: headingButtons.modelInterface.closeButtonToolTip || i18nd("plasma_applet_org.kde.plasma.notifications", "Close")

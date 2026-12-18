@@ -70,7 +70,9 @@ BaseDelegate {
         Layout.rightMargin: -delegateRoot.modelInterface.popupRightPadding
         implicitHeight: 2
         implicitWidth: -1
-        visible: !criticalNotificationIndicator.visible && Notifications.Globals.notificationSettings.showPopupTimeout
+        // NG: the time left is a ring round the close button now (HeadingButtons); the line is kept out of sight, its
+        // place in the grid with it
+        visible: false
 
         Rectangle {
             readonly property real completionFraction: {
