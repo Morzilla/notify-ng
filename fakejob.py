@@ -10,13 +10,13 @@ path = call("/JobViewServer", "org.kde.JobViewServerV2", "requestView",
 def update(d):
     call(path, "org.kde.JobViewV3", "update", GLib.Variant("(a{sv})", (d,)))
 G = 1024 ** 3; M = 1024 ** 2
-total, done, files = 24 * G, 9 * G, 3144
+total, done, files = 24 * G, 0, 0
 update({"title": GLib.Variant("s", "Copia in corso"), "descriptionLabel1": GLib.Variant("s", "Sorgente"),
         "descriptionLabel2": GLib.Variant("s", "Destinazione"), "destUrl": GLib.Variant("s", "desktop:/"),
         "totalBytes": GLib.Variant("t", total), "totalFiles": GLib.Variant("t", 7860)})
 for i in range(1, 61):
     speed = (11 + (i * 7) % 5 - (4 if 30 < i < 36 else 0)) * M
-    done += speed * 15; files += 40
+    done += speed * 27; files += 90
     name = "PXL_20261214_18%04d.jpg" % (3000 + i)
     update({"processedBytes": GLib.Variant("t", done), "speed": GLib.Variant("t", speed), "processedFiles": GLib.Variant("t", files),
             "percent": GLib.Variant("u", int(done * 100 / total)),

@@ -16,7 +16,6 @@ import org.kde.coreaddons as KCoreAddons
 import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.components as PlasmaComponents3
 
-import org.kde.quickcharts as Charts
 
 // NG: the speed of the job drawn in a band that is its progress too: the curve runs from the left as far as the job
 // has come, the rest of the band is what is left. The speed of now is a dashed line across, and written in a corner.
@@ -36,34 +35,59 @@ Item {
     // (the scheme's highlight is a deep colour on dark schemes, made for a selection's background: too dark for a line)
     readonly property color accent: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
         ? Qt.lighter(Kirigami.Theme.highlightColor, 1.7) : Kirigami.Theme.highlightColor
-    readonly property bool hasChart: resolution > 0 && dataSource.count >= 2
+    readonly property bool hasChart: resolution > 0 && values.length >= 2 && revision >= 0
 
-    ListModel {
-        id: dataSource
+    // the speeds so far, one for each hundredth of the job's bytes, and a revision that tells the drawing to follow
+    property var values: []
+    property int revision: 0
 
-        // one point for each hundredth of the job's bytes
-        function appendSpeed(processedBytes, speed) {
-            if (root.resolution <= 0) {
-                return;
-            }
-            const processed = Math.min(100, Math.round(processedBytes / root.resolution));
-            const processedChange = processed - root.previousProcessed;
-            if (processedChange <= 0) {
-                return;
-            }
-            // (shown in the middle of a job: what came before is not known, it is drawn at the speed of now)
-            const from = root.previousSpeed < 0 ? speed : root.previousSpeed;
-            if (dataSource.count === 0) {
-                dataSource.append({data: from});
-            }
-            for (let i = 1; i <= processedChange; ++i) {
-                const value = from + (speed - from) * i / processedChange;
-                dataSource.append({data: value});
-                root.maxSpeed = Math.max(root.maxSpeed, value);
-            }
-            root.previousProcessed = processed;
-            root.previousSpeed = speed;
+    function appendSpeed(processedBytes, speed) {
+        if (root.resolution <= 0) {
+            return;
         }
+        const processed = Math.min(100, Math.round(processedBytes / root.resolution));
+        const processedChange = processed - root.previousProcessed;
+        if (processedChange <= 0) {
+            return;
+        }
+        // (the speed the job tells jumps at every file: the curve follows a running mean of it)
+        speed = root.previousSpeed < 0 ? speed : root.previousSpeed * 0.55 + speed * 0.45;
+        // (shown in the middle of a job: what came before is not known, it is drawn at the speed of now)
+        const from = root.previousSpeed < 0 ? speed : root.previousSpeed;
+        // (a new list each time: a list kept in a property is handed out as a copy, and what is pushed onto one is lost)
+        const values = root.values.slice();
+        if (values.length === 0) {
+            values.push(from);
+        }
+        for (let i = 1; i <= processedChange; ++i) {
+            const value = from + (speed - from) * i / processedChange;
+            values.push(value);
+            root.maxSpeed = Math.max(root.maxSpeed, value);
+        }
+        root.values = values;
+        root.previousProcessed = processed;
+        root.previousSpeed = speed;
+        root.revision++;
+    }
+
+    // the curve through the speeds, smooth (Catmull-Rom, a few steps between two speeds), in a box of w x h
+    function curve(w, h, revision) {
+        const v = root.values;
+        const top = Math.max(1, root.maxSpeed * 1.7); // (room above the curve for the speed written in the corner)
+        const at = i => Qt.point(i / 100 * w, h - Math.max(0, v[Math.max(0, Math.min(v.length - 1, i))]) / top * h);
+        const out = [];
+        for (let i = 0; i + 1 < v.length; ++i) {
+            const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+            for (let k = 0; k < 4; ++k) {
+                const t = k / 4, t2 = t * t, t3 = t2 * t;
+                out.push(Qt.point(p1.x + (p2.x - p0.x) / 2 * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) / 2 * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) / 2 * t3,
+                                  Math.min(h, p1.y + (p2.y - p0.y) / 2 * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) / 2 * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) / 2 * t3)));
+            }
+        }
+        if (v.length > 0) {
+            out.push(at(v.length - 1));
+        }
+        return out;
     }
 
     Layout.fillWidth: true
@@ -79,36 +103,36 @@ Item {
         clip: true
         opacity: root.enabled ? 1 : 0.5
 
-        Charts.LineChart {
+        Item {
             id: chart
             anchors.fill: parent
             anchors.topMargin: Kirigami.Units.smallSpacing
+            readonly property real scaleTop: Math.max(1, root.maxSpeed * 1.7)
+            readonly property var line: root.curve(width, height, root.revision)
 
-            xRange.from: 0
-            xRange.to: 100
-            xRange.automatic: false
-            yRange.from: 0
-            yRange.to: Math.max(1, root.maxSpeed * 1.7) // (room above the curve for the speed written in the corner)
-            yRange.automatic: false
-
-            lineWidth: 2
-            interpolate: true
-            fillOpacity: 0.28
-
-            valueSources: Charts.ModelSource {
-                model: dataSource
-                roleName: "data"
-            }
-            nameSource: Charts.SingleValueSource {
-                value: i18nd("plasma_applet_org.kde.plasma.notifications", "Speed")
-            }
-            colorSource: Charts.SingleValueSource {
-                value: root.accent
-            }
-            fillColorSource: Charts.SingleValueSource {
-                value: Qt.alpha(root.accent, 0.3)
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillColor: Qt.alpha(root.accent, 0.34)
+                    PathPolyline {
+                        path: chart.line.length > 1 ? [Qt.point(chart.line[0].x, chart.height)].concat(chart.line, [Qt.point(chart.line[chart.line.length - 1].x, chart.height)]) : []
+                    }
+                }
+                ShapePath {
+                    strokeColor: root.accent
+                    strokeWidth: 2
+                    fillColor: "transparent"
+                    joinStyle: ShapePath.RoundJoin
+                    capStyle: ShapePath.RoundCap
+                    PathPolyline {
+                        path: chart.line
+                    }
+                }
             }
             Accessible.role: Accessible.Chart
+            Accessible.name: i18nd("plasma_applet_org.kde.plasma.notifications", "Speed")
         }
 
         // the speed of now, across the band
@@ -116,7 +140,7 @@ Item {
             id: speedLine
             anchors.fill: chart
             visible: root.speed > 0
-            readonly property real lineY: chart.height * (1 - root.speed / chart.yRange.to)
+            readonly property real lineY: chart.height * (1 - Math.min(root.speed, chart.scaleTop) / chart.scaleTop)
             ShapePath {
                 strokeColor: Qt.alpha(Kirigami.Theme.textColor, 0.45)
                 strokeWidth: 1
@@ -131,7 +155,7 @@ Item {
 
         // where the job is
         Rectangle {
-            x: Math.round(chart.width * Math.max(0, dataSource.count - 1) / 100)
+            x: Math.round(chart.width * Math.max(0, root.values.length - 1) / 100)
             width: 1
             height: parent.height
             color: root.accent
@@ -156,7 +180,7 @@ Item {
 
     Component.onCompleted: () => {
         if (modelInterface.jobDetails && modelInterface.jobDetails.processedBytes > 0) {
-            dataSource.appendSpeed(modelInterface.jobDetails.processedBytes, modelInterface.jobDetails.speed);
+            root.appendSpeed(modelInterface.jobDetails.processedBytes, modelInterface.jobDetails.speed);
             root.speed = modelInterface.jobDetails.speed;
         }
     }
@@ -165,7 +189,7 @@ Item {
         target: root.modelInterface.jobDetails
 
         function onProcessedBytesChanged() {
-            dataSource.appendSpeed(root.modelInterface.jobDetails.processedBytes, root.modelInterface.jobDetails.speed);
+            root.appendSpeed(root.modelInterface.jobDetails.processedBytes, root.modelInterface.jobDetails.speed);
             root.speed = root.modelInterface.jobDetails.speed;
         }
         function onSpeedChanged() {
