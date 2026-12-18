@@ -114,8 +114,9 @@ Item {
         // Intentionally hardcoded because any other color looks terrible here.
         // Any bug reports about illegible text or icons should be considered
         // a color scheme error and sent back to the user or their distro.
-        color: "black"
-        opacity: 0.85
+        // (NG: a deep night blue that lets a little of the desktop through, not a black sheet)
+        color: "#0a0e1c"
+        opacity: 0.78
     }
     MouseArea {
         anchors.fill: parent

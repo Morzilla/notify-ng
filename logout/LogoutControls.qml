@@ -80,11 +80,54 @@ Item {
         height: Math.max(implicitHeight, Kirigami.Units.gridUnit * 10)
         width: Math.max(implicitWidth, Kirigami.Units.gridUnit * 16)
 
+        // NG: the time left in a pill, with a ring that empties as it runs out
+        Rectangle {
+            Layout.alignment: Qt.AlignHCenter
+            implicitWidth: countdownRow.implicitWidth + Kirigami.Units.largeSpacing * 2
+            implicitHeight: countdownRow.implicitHeight + Kirigami.Units.smallSpacing * 3
+            radius: height / 2
+            color: Qt.rgba(1, 1, 1, 0.08)
+            opacity: controls.hostRoot.countingDown ? 1 : 0
+            Behavior on opacity {
+                PropertyAnimation {
+                    duration: Kirigami.Units.longDuration
+                    easing.type: Easing.InOutQuad
+                }
+            }
+            RowLayout {
+                id: countdownRow
+                anchors.centerIn: parent
+                spacing: Kirigami.Units.smallSpacing * 2
+                Canvas {
+                    id: ring
+                    readonly property real share: controls.hostRoot.remainingTime / Math.max(1, controls.hostRoot.timeout)
+                    readonly property color accent: accentSource.Kirigami.Theme.hoverColor
+                    implicitWidth: Kirigami.Units.iconSizes.small + 2
+                    implicitHeight: implicitWidth
+                    onShareChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        const c = width / 2, r = width / 2 - 2;
+                        ctx.lineWidth = 2.5;
+                        ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.2);
+                        ctx.beginPath(); ctx.arc(c, c, r, 0, 2 * Math.PI); ctx.stroke();
+                        ctx.strokeStyle = ring.accent;
+                        ctx.lineCap = "round";
+                        ctx.beginPath(); ctx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * share); ctx.stroke();
+                    }
+                    Item {
+                        id: accentSource
+                        // (shown, of no size: a hidden item's theme gave black)
+                        width: 0
+                        height: 0
+                        Kirigami.Theme.inherit: false
+                        Kirigami.Theme.colorSet: Kirigami.Theme.Button
+                    }
+                }
         PlasmaComponents.Label {
             font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
             Layout.alignment: Qt.AlignHCenter
-            //opacity, as visible would re-layout
-            opacity: controls.hostRoot.countingDown ? 1 : 0
             Behavior on opacity {
                 PropertyAnimation {
                     duration: Kirigami.Units.longDuration
@@ -105,6 +148,8 @@ Item {
                 }
             }
             textFormat: Text.PlainText
+        }
+            }
         }
 
         PlasmaComponents.Label {
