@@ -80,7 +80,7 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    readonly property real intendedWindowWidth: Kirigami.Units.gridUnit * 35
+    readonly property real intendedWindowWidth: Kirigami.Units.gridUnit * 27
     // HACK: Window doesn't seem to automatically update height from binding, so manually set the height value
     readonly property real intendedWindowHeight: column.implicitHeight + column.anchors.topMargin + column.anchors.bottomMargin;
     onIntendedWindowHeightChanged: {
@@ -106,45 +106,46 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    // add separator to window decorations
-    Kirigami.Separator {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-    }
-
     RejectPasswordAnimation {
         id: rejectPasswordAnim
         target: column
     }
 
-    // dialog contents
+    // NG: one card of the window's glass. Who asks and why in a line, the user on a card of its own, the password, and
+    // the request's technical name small under it (shown with Details); Authorise in the accent.
+    readonly property color accent: Kirigami.Theme.hoverColor
+
     ColumnLayout {
         id: column
-        spacing: 0
+        spacing: Kirigami.Units.largeSpacing * 1.5
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: Kirigami.Units.largeSpacing
+        anchors.margins: Kirigami.Units.gridUnit * 1.2
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.largeSpacing * 1.5
 
-            Kirigami.Icon {
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.gridUnit
-                Layout.topMargin: Kirigami.Units.largeSpacing
+            Rectangle {
                 Layout.alignment: Qt.AlignTop
-                source: "dialog-password"
-                implicitWidth: Kirigami.Units.iconSizes.huge
-                implicitHeight: Kirigami.Units.iconSizes.huge
+                implicitWidth: Kirigami.Units.iconSizes.large
+                implicitHeight: implicitWidth
+                radius: Kirigami.Units.cornerRadius * 3
+                color: Qt.alpha(root.accent, 0.18)
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                    implicitHeight: implicitWidth
+                    source: "object-locked"
+                    color: root.accent
+                    isMask: true
+                }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
-
+                spacing: Kirigami.Units.smallSpacing
                 Kirigami.Heading {
                     Layout.fillWidth: true
                     level: 3
@@ -152,74 +153,80 @@ Kirigami.AbstractApplicationWindow {
                     wrapMode: Text.Wrap
                     font.weight: Font.Bold
                 }
-
-                // user information, only shown if there is more than one user to select from
-                Flow {
-                    spacing: Kirigami.Units.smallSpacing
+                QQC2.Label {
                     Layout.fillWidth: true
-                    Layout.bottomMargin: Kirigami.Units.smallSpacing
-
-                    QQC2.Label {
-                        color: Kirigami.Theme.disabledTextColor
-                        text: i18n("Authenticating as %1", identitiesSwitchButton.currentDisplay)
-                        wrapMode: Text.Wrap
-                    }
-
-                    SwitchButton {
-                        id: identitiesSwitchButton
-                        visible: count > 1
-                    }
-                }
-
-                Kirigami.InlineMessage {
-                    id: inlineMessage
-                    Layout.fillWidth: true
-                    showCloseButton: true
-                    visible: text.length !== 0
-                }
-
-                Kirigami.PasswordField {
-                    id: passwordField
-                    Layout.fillWidth: true
-                    onAccepted: root.accept()
-                    placeholderText: i18n("Password…")
-                }
-
-                RowLayout {
-                    id: passwordRow
-                    Layout.fillWidth: true
-
-                    QQC2.Button {
-                        id: details
-                        text: i18n("Details")
-                        icon.name: "documentinfo"
-                        checkable: true
-                        checked: false
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                    }
-
-                    // TODO: I'm not using a DialogButtonBox right now since there is weird extra padding right on the component, is there a way to fix that?
-                    QQC2.Button {
-                        text: i18n("OK")
-                        icon.name: "dialog-ok"
-                        onClicked: root.accept()
-                    }
-
-                    QQC2.Button {
-                        text: i18n("Cancel")
-                        icon.name: "dialog-cancel"
-                        onClicked: root.reject()
-                    }
+                    visible: text !== ""
+                    text: root.subtitle !== "" ? root.subtitle : root.descriptionString
+                    wrapMode: Text.Wrap
+                    opacity: 0.75
                 }
             }
         }
 
+        // the user: an avatar, the name, and the choice of another when there are several
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: userRow.implicitHeight + Kirigami.Units.largeSpacing * 1.5
+            radius: Kirigami.Units.cornerRadius * 2
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
+            RowLayout {
+                id: userRow
+                anchors.fill: parent
+                anchors.leftMargin: Kirigami.Units.largeSpacing
+                anchors.rightMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+                Kirigami.Avatar {
+                    implicitWidth: Kirigami.Units.iconSizes.medium
+                    implicitHeight: implicitWidth
+                    name: identitiesSwitchButton.currentDisplay
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: identitiesSwitchButton.currentDisplay
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                SwitchButton {
+                    id: identitiesSwitchButton
+                    visible: count > 1
+                }
+            }
+        }
+
+        Kirigami.InlineMessage {
+            id: inlineMessage
+            Layout.fillWidth: true
+            showCloseButton: true
+            visible: text.length !== 0
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            QQC2.Label {
+                text: i18n("Password…").replace("…", "")
+                opacity: 0.75
+            }
+            Kirigami.PasswordField {
+                id: passwordField
+                Layout.fillWidth: true
+                onAccepted: root.accept()
+                placeholderText: i18n("Password…")
+            }
+        }
+
+        // the request's technical name, small (all of it with Details)
+        QQC2.Label {
+            Layout.fillWidth: true
+            visible: !details.checked && root.descriptionActionId !== ""
+            text: root.descriptionActionId
+            font: Kirigami.Theme.smallFont
+            opacity: 0.6
+            elide: Text.ElideMiddle
+        }
+
         Kirigami.FormLayout {
             visible: details.checked
-            Layout.bottomMargin: Kirigami.Units.largeSpacing
             QQC2.Label {
                 Kirigami.FormData.label: i18n("Action:")
                 text: descriptionString
@@ -232,6 +239,39 @@ Kirigami.AbstractApplicationWindow {
                 Kirigami.FormData.label: i18n("Vendor:")
                 text: descriptionVendorName
                 url: descriptionVendorUrl
+            }
+        }
+
+        RowLayout {
+            id: passwordRow
+            Layout.fillWidth: true
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing * 2
+
+            QQC2.Button {
+                id: details
+                text: i18n("Details")
+                icon.name: "documentinfo"
+                flat: true
+                checkable: true
+                checked: false
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            QQC2.Button {
+                text: i18n("Cancel")
+                icon.name: "dialog-cancel"
+                onClicked: root.reject()
+            }
+
+            QQC2.Button {
+                text: i18n("OK")
+                icon.name: "dialog-ok"
+                highlighted: true
+                onClicked: root.accept()
             }
         }
     }
