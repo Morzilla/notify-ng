@@ -91,8 +91,10 @@ ColumnLayout {
     readonly property string writing: modelInterface.jobDetails ? (modelInterface.jobDetails.descriptionValue2 || "") : ""
     readonly property string toPlace: destination !== "" ? placeOf(destination, jobItem.totalFiles !== 1)
         : (writing !== "" ? placeOf(writing.substring(0, writing.lastIndexOf("/")), true) : "")
-    readonly property color accent: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
-        ? Qt.lighter(Kirigami.Theme.highlightColor, 1.7) : Kirigami.Theme.highlightColor
+    // the accent as the Plasma style fills its switches and bars with: the colour of a button under the pointer (the
+    // selection's colour is a deep one on dark schemes, made to stand behind text, and on the dark popup it was another
+    // blue than the rest of Plasma's)
+    readonly property color accent: Kirigami.Theme.hoverColor
 
     Notifications.FileInfo {
         id: fileInfo
@@ -223,6 +225,7 @@ ColumnLayout {
 
     SpeedChart {
         id: speedChart
+        accent: jobItem.accent
         Layout.fillWidth: true
         Layout.preferredWidth: Notifications.Globals.popupWidth
         // (lined up with the text above; a little off the popup's bottom)

@@ -33,9 +33,7 @@ Item {
     property real maxSpeed: 0
 
     readonly property real resolution: (modelInterface.jobDetails?.totalBytes ?? 0) / 100
-    // (the scheme's highlight is a deep colour on dark schemes, made for a selection's background: too dark for a line)
-    readonly property color accent: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
-        ? Qt.lighter(Kirigami.Theme.highlightColor, 1.7) : Kirigami.Theme.highlightColor
+    property color accent: Kirigami.Theme.highlightColor // (JobItem gives the Plasma style's accent)
     readonly property bool hasChart: resolution > 0 && values.length >= 2 && revision >= 0
 
     // the speeds so far, one for each hundredth of the job's bytes, and a revision that tells the drawing to follow
