@@ -22,7 +22,7 @@ OsdWindow {
     property alias icon: osd.icon
     property alias showingProgress: osd.showingProgress
 
-    width: Math.max(Math.min(Screen.desktopAvailableWidth / 2, mainItem.implicitWidth), Kirigami.Units.gridUnit * 15) +  leftPadding + rightPadding
+    width: Math.max(Math.min(Screen.desktopAvailableWidth / 2, mainItem.implicitWidth), Kirigami.Units.gridUnit * 17) +  leftPadding + rightPadding
     height: mainItem.implicitHeight + topPadding + bottomPadding
 
     mainItem: OsdItem {

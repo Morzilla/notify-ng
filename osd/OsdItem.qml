@@ -1,6 +1,7 @@
 /*
     SPDX-FileCopyrightText: 2014 Martin Klapetek <mklapetek@kde.org>
     SPDX-FileCopyrightText: 2019 Kai Uwe Broulik <kde@broulik.de>
+    SPDX-FileCopyrightText: 2026 Morzilla
 
     SPDX-License-Identifier: GPL-2.0-or-later
 */
@@ -12,6 +13,9 @@ import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.kirigami as Kirigami
 
+// NG: the on-screen display (volume, brightness, keyboard light...) as one low bar: the icon, a thin band of the
+// accent that fills as far as the value, the value in the accent. What the value is of (the device, the screen)
+// small above the band. A message with no value (a mode turned on or off) stays a heading.
 RowLayout {
     id: root
 
@@ -30,6 +34,10 @@ RowLayout {
     // false for displaying the value as normal text
     property bool showingProgress: false
 
+    // the accent the Plasma style fills its bars with (the scheme's hover colour, as the notifications NG)
+    readonly property color accent: Kirigami.Theme.hoverColor
+    readonly property real value: Number(root.osdValue) || 0
+
     function formatPercent(number) {
         return i18nc("Percentage value", "%1%", number);
     }
@@ -38,93 +46,93 @@ RowLayout {
 
     Kirigami.Icon {
         id: iconItem
-        Layout.leftMargin: Kirigami.Units.smallSpacing // Left end spacing
-        Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-        Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+        Layout.leftMargin: Kirigami.Units.largeSpacing
+        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
         Layout.alignment: Qt.AlignVCenter
         source: root.icon + (Application.layoutDirection === Qt.RightToLeft ? "-rtl" : "")
         visible: valid
     }
 
-    ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
-
+    // a message alone (no value): as before, a heading
+    PlasmaExtras.Heading {
         Layout.fillWidth: true
-        Layout.fillHeight: true
         Layout.topMargin: Kirigami.Units.smallSpacing
         Layout.bottomMargin: Kirigami.Units.smallSpacing
-        Layout.alignment: Qt.AlignVCenter
+        Layout.leftMargin: iconItem.valid ? 0 : Kirigami.Units.largeSpacing
+        Layout.rightMargin: Kirigami.Units.largeSpacing
+        level: 4
+        horizontalAlignment: iconItem.valid ? Text.AlignLeft : Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        wrapMode: Text.NoWrap
+        elide: Text.ElideRight
+        text: root.showingProgress ? "" : (root.osdValue ?? "")
+        visible: !root.showingProgress && text !== ""
+    }
 
-        PlasmaExtras.Heading {
-            id: label
+    ColumnLayout {
+        visible: root.showingProgress
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignVCenter
+        Layout.topMargin: Kirigami.Units.smallSpacing
+        Layout.bottomMargin: Kirigami.Units.smallSpacing
+        spacing: Kirigami.Units.smallSpacing
+
+        // what the value is of: the device, the screen
+        PlasmaComponents3.Label {
             Layout.fillWidth: true
-            Layout.leftMargin: iconItem.valid ? 0 : Kirigami.Units.smallSpacing
-            Layout.rightMargin: Kirigami.Units.smallSpacing
-            level: 3
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            textFormat: Text.PlainText
-            wrapMode: Text.NoWrap
+            visible: text !== ""
+            text: root.osdAdditionalText
+            font: Kirigami.Theme.smallFont
+            opacity: 0.75
             elide: Text.ElideRight
-            text: (root.showingProgress ? root.osdAdditionalText : root.osdValue) ?? ""
-            visible: text != ""
+            textFormat: Text.PlainText
         }
 
-        RowLayout {
-            visible: root.showingProgress
-            spacing: Kirigami.Units.smallSpacing
-
-            PlasmaComponents3.ProgressBar {
-                id: progressBar
-                Layout.leftMargin: iconItem.valid ? 0 : Kirigami.Units.smallSpacing // Left end spacing
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                // So it never exceeds the minimum popup size
-                Layout.minimumWidth: 0
-                Layout.rightMargin: Kirigami.Units.smallSpacing
-                from: 0
-                to: root.osdMaxValue
-                value: Number(root.osdValue)
+        // the band: the whole of it faint, the value in the accent (over 100 %, the part past it in the warning colours)
+        Item {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            implicitHeight: 6
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
             }
-
-            // Get the width of a three-digit number so we can size the label
-            // to the maximum width to avoid the progress bad resizing itself
-            TextMetrics {
-                id: widestLabelSize
-                text: root.formatPercent(root.osdMaxValue)
-                font: percentageLabel.font
-            }
-
-            // Numerical display of progress bar value
-            PlasmaExtras.Heading {
-                id: percentageLabel
-                Layout.rightMargin: Kirigami.Units.smallSpacing // Right end spacing
-                Layout.fillHeight: true
-                Layout.preferredWidth: Math.ceil(widestLabelSize.advanceWidth)
-                Layout.alignment: Qt.AlignVCenter
-                level: 3
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                text: root.formatPercent(progressBar.value)
-                textFormat: Text.PlainText
-                wrapMode: Text.NoWrap
-                visible: root.showingProgress
-                font.features: Object.assign({}, Kirigami.Theme.defaultFont.features, { "tnum": 1 })
-                // Display a subtle visual indication that the volume might be
-                // dangerously high
-                // ------------------------------------------------
-                // Keep this in sync with the copies in plasma-pa:ListItemBase.qml
-                // and plasma-pa:VolumeSlider.qml
-                color: {
-                    if (progressBar.value <= 100) {
-                        return Kirigami.Theme.textColor
-                    } else if (progressBar.value > 100 && progressBar.value <= 125) {
-                        return Kirigami.Theme.neutralTextColor
-                    } else {
-                        return Kirigami.Theme.negativeTextColor
-                    }
+            Rectangle {
+                height: parent.height
+                radius: height / 2
+                width: Math.round(parent.width * Math.min(1, Math.max(0, root.value / Math.max(1, root.osdMaxValue))))
+                color: root.value > 125 ? Kirigami.Theme.negativeTextColor : root.value > 100 ? Kirigami.Theme.neutralTextColor : root.accent
+                Behavior on width {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
                 }
             }
         }
+    }
+
+    // Get the width of a three-digit number so we can size the label
+    // to the maximum width to avoid the band resizing itself
+    TextMetrics {
+        id: widestLabelSize
+        text: root.formatPercent(root.osdMaxValue)
+        font: percentageLabel.font
+    }
+
+    PlasmaComponents3.Label {
+        id: percentageLabel
+        visible: root.showingProgress
+        Layout.rightMargin: Kirigami.Units.largeSpacing
+        Layout.preferredWidth: Math.ceil(widestLabelSize.advanceWidth)
+        Layout.alignment: Qt.AlignVCenter
+        horizontalAlignment: Text.AlignRight
+        text: root.formatPercent(Math.round(root.value))
+        textFormat: Text.PlainText
+        wrapMode: Text.NoWrap
+        font.weight: Font.Bold
+        font.features: Object.assign({}, Kirigami.Theme.defaultFont.features, { "tnum": 1 })
+        // (a subtle sign that the volume might be dangerously high, as plasma-pa's ListItemBase and VolumeSlider)
+        color: root.value > 125 ? Kirigami.Theme.negativeTextColor : root.value > 100 ? Kirigami.Theme.neutralTextColor : root.accent
     }
 }
