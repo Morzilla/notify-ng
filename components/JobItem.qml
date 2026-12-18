@@ -223,9 +223,7 @@ ColumnLayout {
         id: speedChart
         Layout.fillWidth: true
         Layout.preferredWidth: Notifications.Globals.popupWidth
-        // (a little in from the sides of the popup, and off its bottom)
-        Layout.leftMargin: Kirigami.Units.smallSpacing * 2
-        Layout.rightMargin: Kirigami.Units.smallSpacing * 2
+        // (lined up with the text above; a little off the popup's bottom)
         Layout.bottomMargin: Kirigami.Units.smallSpacing
         modelInterface: jobItem.modelInterface
         visible: jobItem.running
