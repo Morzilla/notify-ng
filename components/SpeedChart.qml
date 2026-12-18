@@ -26,6 +26,7 @@ Item {
 
     property ModelInterface modelInterface
     property bool expanded // (no longer used: the band is always there)
+    property bool big // (a job in a popup: a taller band)
 
     property real speed
     property real previousSpeed: -1
@@ -90,7 +91,7 @@ Item {
     }
 
     Layout.fillWidth: true
-    implicitHeight: hasChart ? Kirigami.Units.gridUnit * 3.5 : progressRow.implicitHeight
+    implicitHeight: hasChart ? Kirigami.Units.gridUnit * (big ? 6 : 3.5) : progressRow.implicitHeight
     Layout.minimumHeight: implicitHeight
 
     // the band's shape, for cutting what is drawn in it

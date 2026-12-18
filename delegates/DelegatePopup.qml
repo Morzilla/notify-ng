@@ -33,6 +33,10 @@ BaseDelegate {
 
     // NG: the content a little further in from the popup's edge than the frame puts it, the same for all of it
     readonly property int ngInset: Kirigami.Units.smallSpacing * 2
+    // NG: a job going on, in a popup: its name large, and how far it has come beside it, large and in the accent (L1)
+    readonly property bool ngBigJob: !modelInterface.inHistory
+        && modelInterface.notificationType === NotificationManager.Notifications.JobType
+        && modelInterface.jobState !== NotificationManager.Notifications.JobStateStopped
 
     readonly property int __firstColumn: modelInterface.urgency === NotificationManager.Notifications.CriticalUrgency ? 1 : 0
 
@@ -105,11 +109,12 @@ BaseDelegate {
         // Base layout intentionally has no row spacing, so add top padding here when needed
         Layout.topMargin: delegateRoot.hasBodyText || icon.visible ? Kirigami.Units.smallSpacing : 0
         Layout.leftMargin: delegateRoot.ngInset
-        Layout.rightMargin: icon.visible ? 0 : delegateRoot.ngInset
+        Layout.rightMargin: icon.visible || ngPercentage.visible ? 0 : delegateRoot.ngInset
         Layout.fillWidth: true
         Layout.row: 2
         Layout.column: delegateRoot.__firstColumn
-        Layout.columnSpan: icon.visible ? 1 : 2
+        Layout.columnSpan: icon.visible || ngPercentage.visible ? 1 : 2
+        level: delegateRoot.ngBigJob ? 1 : 4
         modelInterface: delegateRoot.modelInterface
 
         KQuickControlsAddons.MouseEventListener {
@@ -117,6 +122,21 @@ BaseDelegate {
             visible: delegateRoot.modelInterface.hasDefaultAction && !delegateRoot.hasBodyText
             onClicked: delegateRoot.modelInterface.defaultActionInvoked();
         }
+    }
+
+    PlasmaComponents3.Label {
+        id: ngPercentage
+        Layout.topMargin: Kirigami.Units.smallSpacing
+        Layout.rightMargin: delegateRoot.ngInset
+        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+        Layout.row: 2
+        Layout.column: delegateRoot.__firstColumn + 1
+        visible: delegateRoot.ngBigJob && !icon.visible && delegateRoot.modelInterface.percentage > 0
+        text: i18ndc("plasma_applet_org.kde.plasma.notifications", "Percentage of a job", "%1%", delegateRoot.modelInterface.percentage || "0")
+        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
+        font.weight: Font.Bold
+        color: Kirigami.Theme.hoverColor
+        textFormat: Text.PlainText
     }
 
     Components.Icon {

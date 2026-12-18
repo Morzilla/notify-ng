@@ -462,6 +462,124 @@ QtObject {
         }
     }
 
+    // NG: the jobs minimised out of their popup, told on the session bus for the windows and the panel that show them
+    // (NgJobBridge): one entry each, {id, app, appName, summary, percent, paused, suspendable, killable, file, dest,
+    // files, totalFiles, bytes, totalBytes, speed}. A job done comes back as a popup by itself, and leaves the list.
+    property NotificationManager.Notifications ngJobsModel: NotificationManager.Notifications {
+        showNotifications: false
+        showJobs: true
+        showExpired: true
+        showDismissed: true
+        showAddedDuringInhibition: true
+        groupMode: NotificationManager.Notifications.GroupDisabled
+        sortMode: NotificationManager.Notifications.SortByDate
+        sortOrder: Qt.AscendingOrder
+    }
+
+    property Instantiator ngJobRows: Instantiator {
+        model: globals.ngJobsModel
+        delegate: QtObject {
+            required property int index
+            required property var model
+            required property string notificationId
+            required property bool dismissed
+            required property int jobState
+            required property int percentage
+            required property string summary
+            required property string desktopEntry
+            required property string applicationName
+            required property QtObject jobDetails
+            required property bool suspendable
+            required property bool killable
+            onDismissedChanged: globals.ngPublish()
+            onJobStateChanged: globals.ngPublish()
+        }
+        onObjectAdded: globals.ngPublish()
+        onObjectRemoved: globals.ngPublish()
+    }
+
+    property Timer ngPublishTimer: Timer {
+        interval: 1000
+        repeat: true
+        running: globals.ngJobRows.count > 0
+        onTriggered: globals.ngPublish()
+    }
+
+    function ngRow(id) {
+        for (let i = 0; i < ngJobRows.count; ++i) {
+            const row = ngJobRows.objectAt(i);
+            if (row && row.notificationId === id) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    function ngPublish() {
+        const list = [];
+        for (let i = 0; i < ngJobRows.count; ++i) {
+            const row = ngJobRows.objectAt(i);
+            if (!row || !row.dismissed || row.jobState === NotificationManager.Notifications.JobStateStopped) {
+                continue;
+            }
+            const d = row.jobDetails;
+            list.push({
+                id: row.notificationId,
+                app: row.desktopEntry,
+                appName: row.applicationName,
+                summary: row.summary,
+                percent: row.percentage,
+                paused: row.jobState === NotificationManager.Notifications.JobStateSuspended,
+                suspendable: !!row.suspendable,
+                killable: !!row.killable,
+                file: d ? (d.descriptionValue1 || "") : "",
+                dest: d && d.destUrl ? d.destUrl.toString() : "",
+                files: d ? Number(d.processedFiles) : 0,
+                totalFiles: d ? Number(d.totalFiles) : 0,
+                bytes: d ? Number(d.processedBytes) : 0,
+                totalBytes: d ? Number(d.totalBytes) : 0,
+                speed: d ? Number(d.speed) : 0
+            });
+        }
+        Notifications.NgJobBridge.setJobs(JSON.stringify(list));
+    }
+
+    property Connections ngBridgeConnections: Connections {
+        target: Notifications.NgJobBridge
+        function onRestoreRequested(id) {
+            const row = globals.ngRow(id);
+            if (row) {
+                row.model.dismissed = false;
+            }
+        }
+        function onMinimizeRequested(id) {
+            for (let i = 0; i < globals.ngJobRows.count; ++i) {
+                const row = globals.ngJobRows.objectAt(i);
+                if (row && (id === "" ? row.jobState !== NotificationManager.Notifications.JobStateStopped : row.notificationId === id)) {
+                    row.model.dismissed = true;
+                }
+            }
+        }
+        function onSuspendRequested(id) {
+            const row = globals.ngRow(id);
+            if (row) {
+                globals.ngJobsModel.suspendJob(globals.ngJobsModel.index(row.index, 0));
+            }
+        }
+        function onResumeRequested(id) {
+            const row = globals.ngRow(id);
+            if (row) {
+                globals.ngJobsModel.resumeJob(globals.ngJobsModel.index(row.index, 0));
+            }
+        }
+        function onCancelRequested(id) {
+            const row = globals.ngRow(id);
+            if (row) {
+                globals.ngJobsModel.killJob(globals.ngJobsModel.index(row.index, 0));
+            }
+        }
+    }
+
     property NotificationManager.Settings notificationSettings: NotificationManager.Settings {
         onNotificationsInhibitedUntilChanged: globals.checkInhibition()
     }
@@ -527,7 +645,8 @@ QtObject {
             readonly property bool isTransient: model.transient // "transient" is a reserved keyword, cannot declare it as required property
             readonly property bool hasSomeActions: hasDefaultAction || (actionLabels).length > 0 || (configureActionLabel).length > 0 || hasReplyAction
 
-            popupWidth: globals.popupWidth
+            // NG: a job is a window to watch, not a line to read and forget: wider, its text and band larger (L1)
+            popupWidth: type === NotificationManager.Notifications.JobType ? Kirigami.Units.gridUnit * 28 : globals.popupWidth
             showPopupTimeout: globals.notificationSettings.showPopupTimeout
 
             isCritical: urgency === NotificationManager.Notifications.CriticalUrgency || (urgency === NotificationManager.Notifications.NormalUrgency && !globals.notificationSettings.inhibitNotificationsWhenFullscreen)

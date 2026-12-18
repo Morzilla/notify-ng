@@ -16,6 +16,10 @@ import org.kde.kitemmodels as KItemModels
 import org.kde.ksvg as KSvg
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
+import org.kde.plasma.components as PlasmaComponents3
+import org.kde.plasma.workspace.dbus as DBus
+import org.kde.notificationmanager as NotificationManager
+import QtQuick.Shapes
 
 ContainmentItem {
     id: root
@@ -189,11 +193,201 @@ ContainmentItem {
 
             flow: root.vertical ? GridLayout.TopToBottom : GridLayout.LeftToRight
 
+            // NG: a job minimised out of its popup, as a pill beside the tray: how far it has come and how long it has
+            // still to go. Under the pointer what it is, clicked its popup comes back. The jobs of files are left to
+            // Dolphin NG's title bar while one of its windows shows them (it holds org.kde.ng.JobsShown).
+            Item {
+                id: ngJobPill
+
+                Layout.row: 0
+                Layout.column: 0
+                Layout.alignment: Qt.AlignVCenter
+                Layout.rightMargin: Kirigami.Units.smallSpacing
+                implicitWidth: ngPillRow.implicitWidth + Kirigami.Units.smallSpacing * 3
+                implicitHeight: Math.min(root.height, Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2)
+                visible: !root.vertical && job !== null
+
+                readonly property color accent: Kirigami.Theme.hoverColor
+                property QtObject job: null
+                property int others: 0
+
+                function pick() {
+                    let found = null;
+                    let count = 0;
+                    for (let i = 0; i < ngRows.count; ++i) {
+                        const row = ngRows.objectAt(i);
+                        if (!row || !row.dismissed || row.jobState === NotificationManager.Notifications.JobStateStopped) {
+                            continue;
+                        }
+                        const ofFiles = row.jobDetails && ((row.jobDetails.destUrl?.toString() ?? "") !== "" || (row.jobDetails.descriptionValue1 ?? "").indexOf(":/") > 0);
+                        if (ofFiles && ngShown.registered) {
+                            continue;
+                        }
+                        found = row;
+                        ++count;
+                    }
+                    job = found;
+                    others = Math.max(0, count - 1);
+                }
+
+                function remaining(row) {
+                    const d = row?.jobDetails;
+                    if (!d || !d.speed || !d.totalBytes) {
+                        return "";
+                    }
+                    const s = Math.max(0, (Number(d.totalBytes) - Number(d.processedBytes)) / Number(d.speed));
+                    if (s < 60) {
+                        return i18ndc("plasma_applet_org.kde.plasma.systemtray", "seconds left, short", "%1 s", Math.ceil(s));
+                    }
+                    if (s < 3600) {
+                        return i18ndc("plasma_applet_org.kde.plasma.systemtray", "minutes left, short", "%1 min", Math.ceil(s / 60));
+                    }
+                    return i18ndc("plasma_applet_org.kde.plasma.systemtray", "hours left, short", "%1 h", (s / 3600).toFixed(1));
+                }
+
+                DBus.DBusServiceWatcher {
+                    id: ngShown
+                    busType: DBus.BusType.Session
+                    watchedService: "org.kde.ng.JobsShown"
+                    onRegisteredChanged: ngJobPill.pick()
+                }
+
+                NotificationManager.Notifications {
+                    id: ngJobs
+                    showNotifications: false
+                    showJobs: true
+                    showExpired: true
+                    showDismissed: true
+                    showAddedDuringInhibition: true
+                    groupMode: NotificationManager.Notifications.GroupDisabled
+                    sortMode: NotificationManager.Notifications.SortByDate
+                    sortOrder: Qt.AscendingOrder
+                }
+
+                Instantiator {
+                    id: ngRows
+                    model: ngJobs
+                    delegate: QtObject {
+                        required property var model
+                        required property bool dismissed
+                        required property int jobState
+                        required property int percentage
+                        required property string summary
+                        required property QtObject jobDetails
+                        onDismissedChanged: ngJobPill.pick()
+                        onJobStateChanged: ngJobPill.pick()
+                    }
+                    onObjectAdded: ngJobPill.pick()
+                    onObjectRemoved: ngJobPill.pick()
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: Qt.alpha(ngJobPill.accent, ngPillMouse.containsMouse ? 0.26 : 0.16)
+                    border.width: 1
+                    border.color: Qt.alpha(ngJobPill.accent, 0.45)
+                }
+
+                Row {
+                    id: ngPillRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: Kirigami.Units.smallSpacing
+                    spacing: Kirigami.Units.smallSpacing
+
+                    // the ring: the whole of the job faint, how far it has come in the accent
+                    Shape {
+                        id: ngRing
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: ngJobPill.implicitHeight - Kirigami.Units.smallSpacing * 2
+                        height: width
+                        preferredRendererType: Shape.CurveRenderer
+                        readonly property real r: width / 2 - 2
+                        ShapePath {
+                            strokeColor: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                            strokeWidth: 3
+                            fillColor: "transparent"
+                            PathAngleArc { centerX: ngRing.width / 2; centerY: ngRing.height / 2; radiusX: ngRing.r; radiusY: ngRing.r; startAngle: 0; sweepAngle: 360 }
+                        }
+                        ShapePath {
+                            strokeColor: ngJobPill.accent
+                            strokeWidth: 3
+                            fillColor: "transparent"
+                            capStyle: ShapePath.RoundCap
+                            PathAngleArc { centerX: ngRing.width / 2; centerY: ngRing.height / 2; radiusX: ngRing.r; radiusY: ngRing.r; startAngle: -90; sweepAngle: 3.6 * (ngJobPill.job?.percentage ?? 0) }
+                        }
+                    }
+                    PlasmaComponents3.Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        // (the first word of the job's name: "Copying", "Copia in corso" -> "Copia")
+                        text: (ngJobPill.job?.summary ?? "").split(" ")[0] + (ngJobPill.others > 0 ? " +" + ngJobPill.others : "")
+                        font.weight: Font.DemiBold
+                        textFormat: Text.PlainText
+                    }
+                    PlasmaComponents3.Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: (ngJobPill.job?.percentage ?? 0) + "%"
+                        color: ngJobPill.accent
+                        font.weight: Font.Bold
+                        textFormat: Text.PlainText
+                    }
+                    PlasmaComponents3.Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: ngJobPill.remaining(ngJobPill.job)
+                        visible: text !== ""
+                        opacity: 0.7
+                        textFormat: Text.PlainText
+                    }
+                }
+
+                // (the time left changes as the job goes, not with a property of the row: read it again every second)
+                Timer {
+                    interval: 1000
+                    repeat: true
+                    running: ngJobPill.visible
+                    onTriggered: ngJobPill.jobChanged()
+                }
+
+                PlasmaCore.ToolTipArea {
+                    id: ngPillTip
+                    anchors.fill: parent
+                    mainText: ngJobPill.job?.summary ?? ""
+                    subText: {
+                        const d = ngJobPill.job?.jobDetails;
+                        if (!d) {
+                            return "";
+                        }
+                        const parts = [];
+                        if (d.descriptionValue1) {
+                            parts.push(d.descriptionValue1.replace(/\/+$/, "").split("/").pop());
+                        }
+                        if (Number(d.totalFiles) > 1) {
+                            parts.push(i18ndc("plasma_applet_org.kde.plasma.systemtray", "files done of all", "%1 of %2 files", Number(d.processedFiles), Number(d.totalFiles)));
+                        }
+                        if (Number(d.speed) > 0) {
+                            parts.push(i18ndc("plasma_applet_org.kde.plasma.systemtray", "speed", "%1/s", Qt.locale().formattedDataSize(Number(d.speed))));
+                        }
+                        parts.push(i18ndc("plasma_applet_org.kde.plasma.systemtray", "on a click", "Click to show it again"));
+                        return parts.join("<br>");
+                    }
+                    MouseArea {
+                        id: ngPillMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (ngJobPill.job) {
+                                ngJobPill.job.model.dismissed = false;
+                            }
+                        }
+                    }
+                }
+            }
+
             GridView {
                 id: tasksGrid
 
                 Layout.row: root.vertical && root.reverseLayout ? 1 : 0 // Explicitly define grid coordinates
-                Layout.column: 0                                        // to prevent overlapping
+                Layout.column: root.vertical ? 0 : 1                    // to prevent overlapping (NG: after the job pill)
 
                 Layout.alignment: Qt.AlignCenter
 
@@ -272,7 +466,7 @@ ContainmentItem {
                 id: expander
 
                 Layout.row: root.vertical && !root.reverseLayout ? 1 : 0 // Explicitly define grid coordinates
-                Layout.column: root.vertical ? 0 : 1                     // to prevent overlapping
+                Layout.column: root.vertical ? 0 : 2                     // to prevent overlapping (NG: after the job pill)
 
                 Layout.fillWidth: vertical
                 Layout.fillHeight: !vertical

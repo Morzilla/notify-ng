@@ -33,6 +33,8 @@ ColumnLayout {
     readonly property bool paused: modelInterface.jobState === NotificationManager.Notifications.JobStateSuspended
 
     readonly property alias menuOpen: otherFileActionsMenu.visible
+    // (in a popup the job is drawn large, its percentage beside its name above; in the history as before)
+    readonly property bool big: !modelInterface.inHistory
 
     // the file going now, and the place it comes from (the first one seen: the source of the whole job)
     readonly property string current: modelInterface.jobDetails ? (modelInterface.jobDetails.descriptionValue1 || "") : ""
@@ -145,6 +147,7 @@ ColumnLayout {
 
         PlasmaComponents3.ToolButton {
             id: suspendButton
+            flat: !jobItem.big
             visible: jobItem.modelInterface.suspendable
             icon.name: jobItem.paused ? "media-playback-start-symbolic" : "media-playback-pause-symbolic"
             display: QQC2.AbstractButton.IconOnly
@@ -155,6 +158,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ToolButton {
             id: killButton
+            flat: !jobItem.big
             visible: jobItem.modelInterface.killable
             icon.name: "dialog-cancel-symbolic"
             display: QQC2.AbstractButton.IconOnly
@@ -173,8 +177,8 @@ ColumnLayout {
         Kirigami.Icon {
             visible: jobItem.current !== ""
             source: jobItem.iconFor(jobItem.lastPart(jobItem.current))
-            implicitWidth: Kirigami.Units.iconSizes.medium
-            implicitHeight: Kirigami.Units.iconSizes.medium
+            implicitWidth: jobItem.big ? Kirigami.Units.iconSizes.large : Kirigami.Units.iconSizes.medium
+            implicitHeight: implicitWidth
             // (a file icon is drawn with some room around it: moved left by that room, its picture lines up with the text)
             Layout.leftMargin: -Math.round(implicitWidth / 10)
         }
@@ -186,6 +190,7 @@ ColumnLayout {
                 visible: text !== ""
                 text: jobItem.lastPart(jobItem.current)
                 font.weight: Font.DemiBold
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize * (jobItem.big ? 1.12 : 1)
                 elide: Text.ElideMiddle
                 textFormat: Text.PlainText
             }
@@ -201,21 +206,23 @@ ColumnLayout {
                     if (!details) {
                         return "";
                     }
+                    const bytes = details.totalBytes > 0 && details.processedBytes > 0
+                        ? i18ndc("plasma_applet_org.kde.plasma.notifications", "How many bytes have been copied", "%2 of %1",
+                                 KCoreAddons.Format.formatByteSize(details.totalBytes), KCoreAddons.Format.formatByteSize(details.processedBytes))
+                        : "";
                     if (details.totalFiles > 1) {
-                        return i18ndcp("plasma_applet_org.kde.plasma.notifications", "How many files have been copied", "%3 of %2 file", "%3 of %2 files",
-                                       details.totalFiles, details.totalFiles.toLocaleString(Qt.locale(), 'f', 0),
-                                       details.processedFiles.toLocaleString(Qt.locale(), 'f', 0));
+                        const files = i18ndcp("plasma_applet_org.kde.plasma.notifications", "How many files have been copied", "%3 of %2 file", "%3 of %2 files",
+                                              details.totalFiles, details.totalFiles.toLocaleString(Qt.locale(), 'f', 0),
+                                              details.processedFiles.toLocaleString(Qt.locale(), 'f', 0));
+                        // (large, the bytes too: the files alone say little when some are films and some photos)
+                        return jobItem.big && bytes !== "" ? files + " · " + bytes : files;
                     }
-                    if (details.totalBytes > 0 && details.processedBytes > 0) {
-                        return i18ndc("plasma_applet_org.kde.plasma.notifications", "How many bytes have been copied", "%2 of %1",
-                                      KCoreAddons.Format.formatByteSize(details.totalBytes), KCoreAddons.Format.formatByteSize(details.processedBytes));
-                    }
-                    return "";
+                    return bytes;
                 }
             }
         }
         PlasmaComponents3.Label {
-            visible: jobItem.modelInterface.percentage > 0
+            visible: !jobItem.big && jobItem.modelInterface.percentage > 0
             text: i18ndc("plasma_applet_org.kde.plasma.notifications", "Percentage of a job", "%1%", jobItem.modelInterface.percentage || "0")
             font.weight: Font.Bold
             color: jobItem.accent
@@ -226,6 +233,7 @@ ColumnLayout {
     SpeedChart {
         id: speedChart
         accent: jobItem.accent
+        big: jobItem.big
         Layout.fillWidth: true
         Layout.preferredWidth: Notifications.Globals.popupWidth
         // (lined up with the text above; a little off the popup's bottom)

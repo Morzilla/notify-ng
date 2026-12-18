@@ -6,6 +6,8 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
+import QtQuick.Effects
 
 import org.kde.kquickcontrolsaddons as KQuickAddons
 import org.kde.kirigami as Kirigami
@@ -67,6 +69,69 @@ NotificationsApplet.NotificationWindow {
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         onPressed: wantsFocus = true
+
+        // NG: a job stands apart from the other notifications: a glow of the accent from its top left corner and an
+        // edge of it all round. Drawn over the whole popup, its frame's padding too, cut to the frame's corners
+        // (Breeze NG's popups: 14 px).
+        Item {
+            id: ngJobLook
+            readonly property bool shown: notificationPopup.modelInterface.notificationType === NotificationManager.Notifications.JobType
+            readonly property color accent: Kirigami.Theme.hoverColor
+            readonly property int radius: 14
+            visible: shown
+            x: -notificationPopup.leftPadding
+            y: -notificationPopup.topPadding
+            width: notificationPopup.width
+            height: notificationPopup.height
+
+            Item {
+                id: ngGlowShape
+                anchors.fill: parent
+                visible: false
+                layer.enabled: true
+                Rectangle {
+                    anchors.fill: parent
+                    radius: ngJobLook.radius
+                    color: "black"
+                }
+            }
+            Shape {
+                anchors.fill: parent
+                visible: ngJobLook.shown
+                layer.enabled: visible
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: ngGlowShape
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillGradient: RadialGradient {
+                        centerX: 0
+                        centerY: 0
+                        centerRadius: Math.max(ngJobLook.width * 0.7, 1)
+                        focalX: 0
+                        focalY: 0
+                        GradientStop { position: 0; color: Qt.alpha(ngJobLook.accent, 0.34) }
+                        GradientStop { position: 0.55; color: Qt.alpha(ngJobLook.accent, 0.1) }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                    startX: 0; startY: 0
+                    PathLine { x: ngJobLook.width; y: 0 }
+                    PathLine { x: ngJobLook.width; y: ngJobLook.height }
+                    PathLine { x: 0; y: ngJobLook.height }
+                    PathLine { x: 0; y: 0 }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: ngJobLook.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.alpha(ngJobLook.accent, 0.8)
+            }
+        }
         onContainsMouseChanged: {
             wantsFocus = wantsFocus && containsMouse
             if (containsMouse) {
