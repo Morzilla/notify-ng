@@ -55,7 +55,7 @@ void Store::load()
         return;
     }
     QJsonParseError error;
-    const QJsonDocument document = QJsonDocument::fromJson(file.read(16 * 1024 * 1024), &error);
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
     if (!document.isArray()) {
         // (kept beside, not written over: it may still be read by hand)
         qWarning("ng-notifyd: the history cannot be read (%s), a new one is begun", qPrintable(error.errorString()));
@@ -118,7 +118,8 @@ QJsonObject *Store::byKey(const QString &key)
 QJsonObject *Store::byThing(const QString &watch, const QString &thing)
 {
     const auto it = std::find_if(m_entries.begin(), m_entries.end(), [&](const QJsonObject &entry) {
-        return entry.value("watch"_L1).toString() == watch && entry.value("thing"_L1).toString() == thing && entry.value("state"_L1).toString() != "past"_L1;
+        return entry.value("watch"_L1).toString() == watch && entry.value("thing"_L1).toString() == thing && entry.value("state"_L1).toString() != "past"_L1
+            && entry.value("state"_L1).toString() != "hushed"_L1;
     });
     return it == m_entries.end() ? nullptr : &*it;
 }
@@ -136,6 +137,13 @@ QJsonObject *Store::add(QJsonObject entry)
     return &m_entries.first();
 }
 
+void Store::forEach(const std::function<void(QJsonObject &)> &change)
+{
+    for (QJsonObject &entry : m_entries) {
+        change(entry);
+    }
+}
+
 bool Store::remove(const QString &id)
 {
     return m_entries.removeIf([&](const QJsonObject &entry) {
@@ -146,7 +154,8 @@ bool Store::remove(const QString &id)
 bool Store::clear()
 {
     return m_entries.removeIf([](const QJsonObject &entry) {
-        return !isOpen(entry) && entry.value("state"_L1).toString() != "ignored"_L1;
+        const QString state = entry.value("state"_L1).toString();
+        return !isOpen(entry) && state != "ignored"_L1 && state != "hushed"_L1;
     }) > 0;
 }
 
@@ -175,7 +184,8 @@ bool Store::age(const Rules &rules, qint64 now)
     }
     const qint64 oldest = now - rules.days * 86400000LL;
     changed |= m_entries.removeIf([&](const QJsonObject &entry) {
-        return entry.value("state"_L1).toString() == "past"_L1 && entry.value("updated"_L1).toInteger() < oldest;
+        const QString state = entry.value("state"_L1).toString();
+        return (state == "past"_L1 || state == "hushed"_L1) && entry.value("updated"_L1).toInteger() < oldest;
     }) > 0;
     return changed;
 }

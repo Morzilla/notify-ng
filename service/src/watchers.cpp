@@ -7,10 +7,13 @@
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QStorageInfo>
+
+#include <memory>
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -129,7 +132,9 @@ Reading Watchers::inotify(const QJsonObject &before)
         return reading;
     }
     const int percent = qRound(100.0 * used / limit);
-    reading.wrong = percent >= 90;
+    // (once told, it is over only a little further down, or it would come and go with every program that opens)
+    const QString state = before.value("state"_L1).toString();
+    reading.wrong = percent >= (state == "open"_L1 || state == "unknown"_L1 || state == "ignored"_L1 ? 85 : 90);
     reading.solved = !reading.wrong && !before.isEmpty() && limit > before.value("limitThen"_L1).toInt();
     reading.lasting = written;
     reading.facts = {{"value"_L1, percent}, {"used"_L1, used}, {"limit"_L1, limit}, {"mark"_L1, 90}};
@@ -171,7 +176,8 @@ QList<Reading> Watchers::disks()
         reading.wrong = reading.known && (free < 5000000000LL || (free < 50000000000LL && free < total / 10));
         // (a little further than where it began, or it would come and go with every file)
         reading.solved = reading.known && !reading.wrong && (free > 6000000000LL && (free > 55000000000LL || free > total / 9));
-        reading.facts = {{"free"_L1, free}, {"total"_L1, total}, {"value"_L1, total > 0 ? qRound(100.0 * (total - free) / total) : 0}, {"mark"_L1, 90}};
+        // (as it is shown, by tenths of a GB: the bytes are never the same twice)
+        reading.facts = {{"free"_L1, qRound64(free / 1e8) * 100000000LL}, {"total"_L1, total}, {"value"_L1, total > 0 ? qRound(100.0 * (total - free) / total) : 0}, {"mark"_L1, 90}};
         list.append(reading);
     };
     if (!testFolder().isEmpty()) {
@@ -191,49 +197,71 @@ QList<Reading> Watchers::disks()
     return list;
 }
 
-QList<Reading> Watchers::batteries()
+static Reading battery(const QString &path, const QString &name, int percent, bool charging, int kind)
 {
-    QList<Reading> list;
-    const auto add = [&](const QString &path, const QString &name, int percent, bool charging, int kind) {
-        Reading reading;
-        reading.watch = u"battery"_s;
-        reading.thing = path;
-        reading.wrong = percent <= 20 && !charging;
-        reading.solved = charging || percent >= 30;
-        reading.facts = {{"value"_L1, percent}, {"name"_L1, name}, {"charging"_L1, charging}, {"kind"_L1, kind}, {"own"_L1, kind == 2}};
-        list.append(reading);
-    };
+    Reading reading;
+    reading.watch = u"battery"_s;
+    reading.thing = path;
+    reading.wrong = percent <= 20 && !charging;
+    reading.solved = charging || percent >= 30;
+    reading.facts = {{"value"_L1, percent}, {"name"_L1, name}, {"charging"_L1, charging}, {"kind"_L1, kind}, {"own"_L1, kind == 2}};
+    return reading;
+}
+
+void Watchers::batteries(QObject *context, const std::function<void(const std::optional<QList<Reading>> &)> &done)
+{
     if (!testFolder().isEmpty()) {
+        QList<Reading> list;
         const QStringList lines = testLines(u"battery"_s);
         for (const QString &line : lines) {
             const QStringList parts = line.split(u'|');
-            add(parts.value(0), parts.value(1), parts.value(2).toInt(), parts.value(3) == "charging"_L1, parts.value(4).toInt());
+            list.append(battery(parts.value(0), parts.value(1), parts.value(2).toInt(), parts.value(3) == "charging"_L1, parts.value(4).toInt()));
         }
-        return list;
+        done(list);
+        return;
     }
-    QDBusConnection bus = QDBusConnection::systemBus();
-    const auto call = [&](const QString &path, const QString &interface, const QString &method, const QVariantList &arguments = {}) {
+    const auto ask = [context](const QString &path, const QString &interface, const QString &method, const QVariantList &arguments, const std::function<void(const QDBusMessage &)> &then) {
         QDBusMessage message = QDBusMessage::createMethodCall(u"org.freedesktop.UPower"_s, path, interface, method);
         message.setArguments(arguments);
-        return bus.call(message, QDBus::Block, 2000);
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(message, 5000), context);
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, context, [watcher, then] {
+            then(watcher->reply());
+            watcher->deleteLater();
+        });
     };
-    const QDBusMessage devices = call(u"/org/freedesktop/UPower"_s, u"org.freedesktop.UPower"_s, u"EnumerateDevices"_s);
-    if (devices.type() != QDBusMessage::ReplyMessage || devices.arguments().isEmpty()) {
-        return list;
-    }
-    const auto paths = qdbus_cast<QList<QDBusObjectPath>>(devices.arguments().constFirst());
-    for (const QDBusObjectPath &path : paths) {
-        const QDBusMessage answer = call(path.path(), u"org.freedesktop.DBus.Properties"_s, u"GetAll"_s, {u"org.freedesktop.UPower.Device"_s});
-        if (answer.type() != QDBusMessage::ReplyMessage || answer.arguments().isEmpty()) {
-            continue;
+    ask(u"/org/freedesktop/UPower"_s, u"org.freedesktop.UPower"_s, u"EnumerateDevices"_s, {}, [ask, done](const QDBusMessage &devices) {
+        if (devices.type() != QDBusMessage::ReplyMessage || devices.arguments().isEmpty()) {
+            done(std::nullopt);
+            return;
         }
-        const auto facts = qdbus_cast<QVariantMap>(answer.arguments().constFirst());
-        const int kind = facts.value(u"Type"_s).toInt(), state = facts.value(u"State"_s).toInt();
-        // (1 the plug, 3 a UPS; an accessory that knows no level says 0 with a level in words, which is left out)
-        if (kind < 2 || kind == 3 || !facts.value(u"IsPresent"_s).toBool() || facts.value(u"BatteryLevel"_s).toInt() > 1) {
-            continue;
+        const auto paths = qdbus_cast<QList<QDBusObjectPath>>(devices.arguments().constFirst());
+        if (paths.isEmpty()) {
+            done(QList<Reading>());
+            return;
         }
-        add(path.path(), facts.value(u"Model"_s).toString().trimmed(), qRound(facts.value(u"Percentage"_s).toDouble()), state == 1 || state == 4 || state == 5, kind);
-    }
-    return list;
+        const auto list = std::make_shared<QList<Reading>>();
+        const auto left = std::make_shared<qsizetype>(paths.size());
+        for (const QDBusObjectPath &path : paths) {
+            ask(path.path(), u"org.freedesktop.DBus.Properties"_s, u"GetAll"_s, {u"org.freedesktop.UPower.Device"_s}, [done, list, left, path](const QDBusMessage &answer) {
+                if (answer.type() != QDBusMessage::ReplyMessage || answer.arguments().isEmpty()) {
+                    // (it is there, how it stands is not known)
+                    Reading silent;
+                    silent.watch = u"battery"_s;
+                    silent.thing = path.path();
+                    silent.known = false;
+                    list->append(silent);
+                } else {
+                    const auto facts = qdbus_cast<QVariantMap>(answer.arguments().constFirst());
+                    const int kind = facts.value(u"Type"_s).toInt(), state = facts.value(u"State"_s).toInt();
+                    // (1 the plug, 3 a UPS; an accessory that knows no level says 0 with a level in words, which is left out)
+                    if (kind >= 2 && kind != 3 && facts.value(u"IsPresent"_s).toBool() && facts.value(u"BatteryLevel"_s).toInt() <= 1) {
+                        list->append(battery(path.path(), facts.value(u"Model"_s).toString().trimmed(), qRound(facts.value(u"Percentage"_s).toDouble()), state == 1 || state == 4 || state == 5, kind));
+                    }
+                }
+                if (--*left == 0) {
+                    done(*list);
+                }
+            });
+        }
+    });
 }

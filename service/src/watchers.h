@@ -6,6 +6,9 @@
 #include <QList>
 #include <QString>
 
+#include <functional>
+#include <optional>
+
 // How a thing stands now: read from the system itself, not from what was notified about it.
 struct Reading {
     QString watch; // inotify, updates, disk, battery
@@ -23,7 +26,9 @@ namespace Watchers
 Reading inotify(const QJsonObject &before);
 Reading updates(const QJsonObject &before);
 QList<Reading> disks();
-QList<Reading> batteries();
+// @p done has the batteries, or nothing when the system could not be asked (not the same as "there are none"). UPower may take
+// its time, and nobody waits for it: @p done is called later, as long as @p context lives (in a test at once)
+void batteries(QObject *context, const std::function<void(const std::optional<QList<Reading>> &)> &done);
 
 // The watcher a notification belongs to ("" for none)
 QString watcherOf(const QString &rc, const QString &event);

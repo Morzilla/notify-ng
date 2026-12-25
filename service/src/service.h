@@ -8,6 +8,7 @@
 #include <QDBusContext>
 #include <QDBusVariant>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 
 /**
@@ -15,8 +16,9 @@
  *
  *   List() -> s            {"entries": [...], "rules": {...}} (see store.h for an entry), the latest first
  *   Refresh()              look again at what is followed (the list is being looked at)
- *   Record(s)              a notification arrived or was replaced: {key, app, rc, event, appName, icon, title, text, urls, group, created, silent}
- *   Closed(s key)          the user closed it: it is not kept
+ *   Record(s)              a notification arrived or was replaced: {key, app, rc, event, appName, icon, title, text, urls, group, created, silent,
+ *                          failed, private, acts}
+ *   Closed(s key)          the user closed it: it is not kept (one of several told as one entry: one less)
  *   Act(s id, s action) -> s   "raise": the limit of an entry, with the administrator's password. "done", "cancelled" or "failed: why"
  *   Dismiss(s id)          take an entry away; one still open is not told again until it went well once
  *   Clear()                everything but what is open
@@ -45,9 +47,13 @@ Q_SIGNALS:
     void Changed(const QString &json);
 
 private:
-    bool look();
-    bool settle(const Reading &reading, qint64 now);
-    void changed();
+    void look();
+    void lookAtBatteries();
+    void settle(const Reading &reading, qint64 now);
+    void settleGone(const QString &watch, const QSet<QString> &there, qint64 now);
+    void hush(const QString &id, qint64 now);
+    void record(const QJsonObject &said);
+    void changed(bool save = true);
     void rest();
     QString told() const;
 
@@ -57,4 +63,7 @@ private:
     QTimer m_idle;
     QTimer m_tell;
     int m_acting = 0;
+    bool m_asking = false;
+    // told while the batteries are being asked, which it may be about
+    QList<QJsonObject> m_waiting;
 };

@@ -7,6 +7,8 @@
 #include <QList>
 #include <QString>
 
+#include <functional>
+
 // What is kept, and for how long
 struct Rules {
     int days = 14; // memories
@@ -20,9 +22,10 @@ struct Rules {
 
 // The entries, on the disk after every change (~/.local/state/ng-notify/history.json, readable by the user alone).
 //
-// An entry: id, group (chat, system, file), state (open, eased, solved, untilRestart, unknown, past, ignored: kept to be quiet about it, never told), created, updated (ms),
+// An entry: id, group (chat, system, file), state (open, eased, solved, untilRestart, unknown, past, ignored: kept to be
+// quiet about it; hushed: it was ignored and went well, kept only for its keys: what was told of it is not news again), created, updated (ms),
 // count, keys (the notifications it stands for: "session:number"); a notification's own: app, rc, event, appName, icon, title,
-// text, urls, silent; a thing that is followed: watch (inotify, updates, disk, battery) and what its watcher puts there.
+// text, urls, silent, failed, private (no text on the disk, as for a chat), acts (it had buttons); a thing that is followed: watch (inotify, updates, disk, battery) and what its watcher puts there.
 class Store
 {
 public:
@@ -37,6 +40,7 @@ public:
     // the entry of a watched thing that is not over yet (solved ones included, until they are a memory)
     QJsonObject *byThing(const QString &watch, const QString &thing);
     QJsonObject *add(QJsonObject entry);
+    void forEach(const std::function<void(QJsonObject &)> &change);
     bool remove(const QString &id);
     bool clear();
     // solved ones become memories, old memories go; true if something changed

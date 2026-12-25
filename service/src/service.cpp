@@ -12,7 +12,8 @@
 #include <QDateTime>
 #include <QFile>
 #include <QJsonDocument>
-#include <QSet>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -26,15 +27,11 @@ Service::Service(QObject *parent)
 {
     m_rules.load();
     m_store.load();
-    if (m_store.age(m_rules, nowMs())) {
-        m_store.saveNow();
-    }
+    const bool aged = m_store.age(m_rules, nowMs());
     // what is open is looked at now and then; with nothing open the service goes after two quiet minutes
     m_poll.setInterval(60 * 1000);
     connect(&m_poll, &QTimer::timeout, this, [this] {
-        if (look()) {
-            changed();
-        }
+        look();
         rest();
     });
     m_idle.setSingleShot(true);
@@ -50,7 +47,9 @@ Service::Service(QObject *parent)
     connect(&m_tell, &QTimer::timeout, this, [this] {
         Q_EMIT Changed(told());
     });
-    rest();
+    // while it was not running things went on, and some entries grew old: who has an earlier list hears of it
+    changed(aged);
+    QTimer::singleShot(0, this, &Service::Refresh);
 }
 
 void Service::rest()
@@ -65,9 +64,11 @@ void Service::rest()
     }
 }
 
-void Service::changed()
+void Service::changed(bool save)
 {
-    m_store.saveNow();
+    if (save) {
+        m_store.saveNow();
+    }
     m_tell.start();
 }
 
@@ -89,57 +90,99 @@ QString Service::List()
 
 void Service::Refresh()
 {
-    bool different = m_store.age(m_rules, nowMs());
-    different |= look();
-    if (different) {
+    if (m_store.age(m_rules, nowMs())) {
         changed();
     }
+    look();
     rest();
 }
 
-bool Service::look()
+void Service::look()
 {
     const qint64 now = nowMs();
-    bool different = false;
     const auto open = [this](const QString &watch) {
         const QJsonObject *entry = m_store.byThing(watch, QString());
         return entry ? *entry : QJsonObject();
     };
-    different |= settle(Watchers::inotify(open(u"inotify"_s)), now);
-    different |= settle(Watchers::updates(open(u"updates"_s)), now);
+    settle(Watchers::inotify(open(u"inotify"_s)), now);
+    settle(Watchers::updates(open(u"updates"_s)), now);
+    QSet<QString> there;
     const QList<Reading> disks = Watchers::disks();
     for (const Reading &reading : disks) {
-        different |= settle(reading, now);
-    }
-    const QList<Reading> batteries = Watchers::batteries();
-    QSet<QString> there;
-    for (const Reading &reading : batteries) {
         there.insert(reading.thing);
-        different |= settle(reading, now);
+        settle(reading, now);
     }
-    // an accessory that is switched off or gone: its last value is only a memory
+    settleGone(u"disk"_s, there, now);
+    lookAtBatteries();
+}
+
+void Service::lookAtBatteries()
+{
+    if (m_asking) {
+        return;
+    }
+    m_asking = true;
+    Watchers::batteries(this, [this](const std::optional<QList<Reading>> &batteries) {
+        m_asking = false;
+        // (without an answer everything stays as it was)
+        if (batteries) {
+            const qint64 now = nowMs();
+            QSet<QString> there;
+            for (const Reading &reading : *batteries) {
+                there.insert(reading.thing);
+                if (reading.known) {
+                    settle(reading, now);
+                }
+            }
+            settleGone(u"battery"_s, there, now);
+        }
+        const QList<QJsonObject> waiting = std::exchange(m_waiting, {});
+        for (const QJsonObject &said : waiting) {
+            record(said);
+        }
+        rest();
+    });
+}
+
+// an accessory that is switched off, a disk that is one with another now: the last value is only a memory
+void Service::settleGone(const QString &watch, const QSet<QString> &there, qint64 now)
+{
     const QJsonArray all = m_store.all();
     for (const QJsonValue &value : all) {
         const QJsonObject entry = value.toObject();
-        if (entry.value("watch"_L1) == "battery"_L1 && (Store::isOpen(entry) || entry.value("state"_L1) == "ignored"_L1) && !there.contains(entry.value("thing"_L1).toString())) {
-            if (entry.value("state"_L1) == "ignored"_L1) {
-                m_store.remove(entry.value("id"_L1).toString());
-            } else if (QJsonObject *gone = m_store.byId(entry.value("id"_L1).toString())) {
-                gone->insert("state"_L1, "past"_L1);
-                gone->insert("updated"_L1, now);
-            }
-            different = true;
+        const QString id = entry.value("id"_L1).toString();
+        const bool ignored = entry.value("state"_L1) == "ignored"_L1;
+        if (entry.value("watch"_L1) != watch || (!Store::isOpen(entry) && !ignored) || there.contains(entry.value("thing"_L1).toString())) {
+            continue;
         }
+        if (ignored) {
+            hush(id, now);
+        } else if (QJsonObject *gone = m_store.byId(id)) {
+            gone->insert("state"_L1, "past"_L1);
+            gone->insert("updated"_L1, now);
+        }
+        changed();
     }
-    return different;
 }
 
-bool Service::settle(const Reading &reading, qint64 now)
+// What he ignored went well. The notifications of it that Plasma still has are not to be shown as news now
+void Service::hush(const QString &id, qint64 now)
+{
+    QJsonObject *entry = m_store.byId(id);
+    if (entry && !entry->value("keys"_L1).toArray().isEmpty()) {
+        entry->insert("state"_L1, "hushed"_L1);
+        entry->insert("updated"_L1, now);
+    } else {
+        m_store.remove(id);
+    }
+}
+
+void Service::settle(const Reading &reading, qint64 now)
 {
     QJsonObject *entry = m_store.byThing(reading.watch, reading.thing);
     if (!entry) {
         if (!reading.known || !reading.wrong) {
-            return false;
+            return;
         }
         entry = m_store.add({{"group"_L1, "system"_L1}, {"watch"_L1, reading.watch}, {"thing"_L1, reading.thing}, {"count"_L1, 1}, {"created"_L1, now}});
     }
@@ -147,10 +190,10 @@ bool Service::settle(const Reading &reading, qint64 now)
     const QString state = entry->value("state"_L1).toString();
     if (state == "ignored"_L1) {
         if (reading.known && !reading.wrong && (reading.solved || reading.watch == "inotify"_L1)) {
-            m_store.remove(entry->value("id"_L1).toString());
-            return true;
+            hush(entry->value("id"_L1).toString(), now);
+            changed();
         }
-        return false;
+        return;
     }
     QString next = state;
     const bool over = state == "solved"_L1 || state == "untilRestart"_L1;
@@ -162,8 +205,8 @@ bool Service::settle(const Reading &reading, qint64 now)
         }
         if (reading.wrong) {
             next = u"open"_s;
-            if (state != "open"_L1 && state != "unknown"_L1) {
-                // it begins now, also when it had been solved
+            // it begins now, also when it had been solved (not when it was better only for a while)
+            if (state.isEmpty() || over || (state == "eased"_L1 && now - entry->value("updated"_L1).toInteger() > 6 * 3600000LL)) {
                 entry->insert("limitThen"_L1, reading.facts.value("limit"_L1));
                 entry->insert("peak"_L1, 0);
                 entry->insert("begun"_L1, now);
@@ -177,6 +220,9 @@ bool Service::settle(const Reading &reading, qint64 now)
                 entry->insert("peak"_L1, value);
                 entry->insert("peakAt"_L1, now);
             }
+        } else if (over && reading.facts.contains("limit"_L1) && reading.facts.value("limit"_L1).toInt() <= entry->value("limitThen"_L1).toInt()) {
+            // the limit went down again, as after a restart: what solved it is no longer true
+            next = u"past"_s;
         } else if (over) {
             // (a limit raised by hand may be written later, or the other way)
             next = reading.lasting ? u"solved"_s : u"untilRestart"_s;
@@ -195,14 +241,104 @@ bool Service::settle(const Reading &reading, qint64 now)
         entry->insert("state"_L1, next);
         entry->insert("updated"_L1, now);
     }
-    return *entry != before;
+    if (*entry != before) {
+        // (numbers alone are read again anyway: not worth writing the disk, least of all one that is full)
+        changed(next != state || entry->value("peak"_L1) != before.value("peak"_L1));
+    }
+}
+
+// A notification as it is kept: what is known of it and nothing else, no longer than it can be shown
+static QJsonObject kept(const QJsonObject &said)
+{
+    QJsonObject facts;
+    for (const QLatin1StringView name : {"app"_L1, "rc"_L1, "event"_L1, "appName"_L1, "title"_L1}) {
+        if (said.value(name).isString()) {
+            facts.insert(name, said.value(name).toString().left(300));
+        }
+    }
+    for (const QLatin1StringView name : {"icon"_L1, "text"_L1}) {
+        if (said.value(name).isString()) {
+            facts.insert(name, said.value(name).toString().left(2000));
+        }
+    }
+    for (const QLatin1StringView name : {"silent"_L1, "failed"_L1, "private"_L1, "acts"_L1}) {
+        facts.insert(name, said.value(name).toBool());
+    }
+    QJsonArray urls;
+    const QJsonArray all = said.value("urls"_L1).toArray();
+    for (const QJsonValue &url : all) {
+        if (const QString text = url.toString(); !text.isEmpty() && text.size() <= 4096 && urls.size() < 20) {
+            urls.append(text);
+        }
+    }
+    facts.insert("urls"_L1, urls);
+    return facts;
+}
+
+// who writes to him and what is not put on the disk, unless he wants it
+static void forget(QJsonObject &entry)
+{
+    for (const QLatin1StringView name : {"title"_L1, "text"_L1, "urls"_L1}) {
+        entry.remove(name);
+    }
+}
+
+static bool isPrivate(const QJsonObject &entry)
+{
+    return entry.value("group"_L1) == "chat"_L1 || entry.value("private"_L1).toBool();
+}
+
+// The same thing told again. The title says what it is only in KDE's own events: others (web sites, calendars) have one title
+// for everything, and there the text must be the same too, as where there is a button that could not be reached any more
+static bool isSame(const QJsonObject &one, const QJsonObject &facts)
+{
+    if (one.contains("watch"_L1) || one.value("group"_L1) != "system"_L1 || facts.value("title"_L1).toString().isEmpty()) {
+        return false;
+    }
+    for (const QLatin1StringView name : {"title"_L1, "app"_L1, "rc"_L1}) {
+        if (one.value(name).toString() != facts.value(name).toString()) {
+            return false;
+        }
+    }
+    return one.value("text"_L1).toString() == facts.value("text"_L1).toString()
+        || (!facts.value("rc"_L1).toString().isEmpty() && !one.value("acts"_L1).toBool() && !facts.value("acts"_L1).toBool());
+}
+
+// The notifications an entry stands for. (Those of another run of the shell are gone, and their numbers with them)
+static void tie(QJsonObject &entry, const QString &key)
+{
+    const QString run = key.section(u':', 0, 0) + u':';
+    QJsonArray keys;
+    const QJsonArray had = entry.value("keys"_L1).toArray();
+    for (const QJsonValue &one : had) {
+        if (one.toString().startsWith(run) && one.toString() != key) {
+            keys.append(one);
+        }
+    }
+    keys.append(key);
+    while (keys.size() > Store::Most) {
+        keys.removeFirst();
+    }
+    entry.insert("keys"_L1, keys);
+}
+
+static void untie(QJsonObject &entry, const QString &key)
+{
+    QJsonArray keys = entry.value("keys"_L1).toArray();
+    for (qsizetype i = keys.size() - 1; i >= 0; --i) {
+        if (keys.at(i).toString() == key) {
+            keys.removeAt(i);
+        }
+    }
+    entry.insert("keys"_L1, keys);
+    entry.insert("count"_L1, entry.value("count"_L1).toInt(1) - 1);
 }
 
 void Service::Record(const QString &json)
 {
-    const QJsonObject said = QJsonDocument::fromJson(json.left(64 * 1024).toUtf8()).object();
+    const QJsonObject said = QJsonDocument::fromJson(json.toUtf8()).object();
     const QString key = said.value("key"_L1).toString(), group = said.value("group"_L1).toString();
-    if (key.isEmpty() || (group != "chat"_L1 && group != "file"_L1 && group != "system"_L1)) {
+    if (key.isEmpty() || key.size() > 200 || (group != "chat"_L1 && group != "file"_L1 && group != "system"_L1)) {
         sendErrorReply(QDBusError::InvalidArgs, u"a JSON object with a key and a group (chat, file or system)"_s);
         return;
     }
@@ -210,63 +346,63 @@ void Service::Record(const QString &json)
     if (said.value("silent"_L1).toBool() && !m_rules.keepSilent) {
         return;
     }
+    const QJsonObject *entry = m_store.byKey(key);
+    const QString watch = Watchers::watcherOf(said.value("rc"_L1).toString(), said.value("event"_L1).toString());
+    if (entry && entry->contains("watch"_L1)) {
+        look();
+    } else if (!entry && !watch.isEmpty()) {
+        look();
+        if (watch == "battery"_L1 && m_asking) {
+            m_waiting.append(said);
+            return;
+        }
+        record(said);
+    } else {
+        record(said);
+    }
+}
+
+void Service::record(const QJsonObject &said)
+{
+    const QString key = said.value("key"_L1).toString(), group = said.value("group"_L1).toString();
     const qint64 now = nowMs();
     QJsonObject *entry = m_store.byKey(key);
-    if (!entry) {
-        if (const QString watch = Watchers::watcherOf(said.value("rc"_L1).toString(), said.value("event"_L1).toString()); !watch.isEmpty()) {
-            look();
-            const bool own = said.value("event"_L1).toString() != "lowperipheralbattery"_L1;
-            const QJsonArray all = m_store.all();
-            for (const QJsonValue &value : all) {
-                const QJsonObject one = value.toObject();
-                const QString state = one.value("state"_L1).toString();
-                if (one.value("watch"_L1) == watch && (state == "open"_L1 || state == "ignored"_L1) && (watch != "battery"_L1 || one.value("own"_L1).toBool() == own)) {
-                    entry = m_store.byId(one.value("id"_L1).toString());
-                    break;
-                }
-            }
-            if (entry) {
-                QJsonArray keys = entry->value("keys"_L1).toArray();
-                keys.append(key);
-                while (keys.size() > 8) {
-                    keys.removeFirst();
-                }
-                entry->insert("keys"_L1, keys);
-                changed();
-                rest();
-                return;
-            }
-        }
-    } else if (entry->contains("watch"_L1)) {
-        if (look()) {
-            changed();
-        }
+    if (entry && entry->contains("watch"_L1)) {
         return;
     }
-
-    QJsonObject facts;
-    for (const QLatin1StringView name : {"app"_L1, "rc"_L1, "event"_L1, "appName"_L1, "icon"_L1, "title"_L1, "text"_L1, "urls"_L1, "silent"_L1}) {
-        if (said.contains(name)) {
-            facts.insert(name, said.value(name));
-        }
-    }
-    // (who writes to him and what is not put on the disk, unless he wants it)
-    if (group == "chat"_L1 && !m_rules.keepText) {
-        facts.remove("text"_L1);
-        facts.remove("title"_L1);
-        facts.remove("urls"_L1);
-    }
-    const qint64 created = qBound(now - 86400000LL, said.value("created"_L1).toInteger(now), now);
-    if (!entry && group == "system"_L1 && !facts.value("title"_L1).toString().isEmpty()) {
-        // the same thing told again is one entry, that says how many times
+    if (const QString watch = Watchers::watcherOf(said.value("rc"_L1).toString(), said.value("event"_L1).toString()); !entry && !watch.isEmpty()) {
+        const bool own = said.value("event"_L1).toString() != "lowperipheralbattery"_L1;
         const QJsonArray all = m_store.all();
         for (const QJsonValue &value : all) {
             const QJsonObject one = value.toObject();
-            if (!one.contains("watch"_L1) && one.value("group"_L1) == group && one.value("title"_L1) == facts.value("title"_L1) && one.value("app"_L1) == facts.value("app"_L1)
-                && one.value("rc"_L1) == facts.value("rc"_L1)) {
-                entry = m_store.byId(one.value("id"_L1).toString());
-                QJsonObject again = *entry;
-                m_store.remove(one.value("id"_L1).toString());
+            const QString state = one.value("state"_L1).toString();
+            if (one.value("watch"_L1) == watch && (state == "open"_L1 || state == "ignored"_L1) && (watch != "battery"_L1 || one.value("own"_L1).toBool() == own)) {
+                tie(*m_store.byId(one.value("id"_L1).toString()), key);
+                changed();
+                return;
+            }
+        }
+    }
+
+    QJsonObject facts = kept(said);
+    facts.insert("group"_L1, group);
+    const bool secret = isPrivate(facts) && !m_rules.keepText;
+    if (secret) {
+        forget(facts);
+    }
+    const qint64 created = qBound(now - 86400000LL, said.value("created"_L1).toInteger(now), now);
+    if (entry && entry->value("count"_L1).toInt(1) > 1 && !isSame(*entry, facts)) {
+        // one of several was replaced by something else: it is an entry of its own
+        untie(*entry, key);
+        entry = nullptr;
+    }
+    if (!entry && group == "system"_L1) {
+        // the same thing told again is one entry, that says how many times
+        const QJsonArray all = m_store.all();
+        for (const QJsonValue &value : all) {
+            if (isSame(value.toObject(), facts)) {
+                QJsonObject again = value.toObject();
+                m_store.remove(again.value("id"_L1).toString());
                 again.insert("count"_L1, again.value("count"_L1).toInt(1) + 1);
                 entry = m_store.add(again);
                 break;
@@ -274,16 +410,13 @@ void Service::Record(const QString &json)
         }
     }
     if (!entry) {
-        entry = m_store.add({{"group"_L1, group}, {"state"_L1, "past"_L1}, {"count"_L1, 1}, {"created"_L1, created}});
+        entry = m_store.add({{"state"_L1, "past"_L1}, {"count"_L1, 1}, {"created"_L1, created}});
     }
     const QJsonObject before = *entry;
-    QJsonArray keys = entry->value("keys"_L1).toArray();
-    if (!keys.contains(key)) {
-        keys.append(key);
-        while (keys.size() > 8) {
-            keys.removeFirst();
-        }
-        entry->insert("keys"_L1, keys);
+    tie(*entry, key);
+    if (secret) {
+        // (also what was kept of it before it was known to be private)
+        forget(*entry);
     }
     for (auto it = facts.begin(); it != facts.end(); ++it) {
         entry->insert(it.key(), it.value());
@@ -297,17 +430,20 @@ void Service::Record(const QString &json)
 void Service::Closed(const QString &key)
 {
     rest();
-    const QJsonObject *entry = m_store.byKey(key);
+    QJsonObject *entry = m_store.byKey(key);
     // (closing the popup of something that is followed only hides the popup)
     if (entry && !entry->contains("watch"_L1)) {
-        m_store.remove(entry->value("id"_L1).toString());
+        untie(*entry, key);
+        if (entry->value("count"_L1).toInt() < 1) {
+            m_store.remove(entry->value("id"_L1).toString());
+        }
         changed();
     }
 }
 
 void Service::Dismiss(const QString &id)
 {
-    if (QJsonObject *entry = m_store.byId(id)) {
+    if (QJsonObject *entry = m_store.byId(id); entry && entry->value("state"_L1) != "ignored"_L1) {
         if (Store::isOpen(*entry)) {
             entry->insert("state"_L1, "ignored"_L1);
         } else {
@@ -335,6 +471,13 @@ void Service::SetRule(const QString &name, const QDBusVariant &value)
         m_rules.solvedHours = qBound(0, v.toInt(), 24 * 90);
     } else if (name == "keepText"_L1) {
         m_rules.keepText = v.toBool();
+        if (!m_rules.keepText) {
+            m_store.forEach([](QJsonObject &entry) {
+                if (isPrivate(entry)) {
+                    forget(entry);
+                }
+            });
+        }
     } else if (name == "keepSilent"_L1) {
         m_rules.keepSilent = v.toBool();
     } else {

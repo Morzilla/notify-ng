@@ -2,25 +2,31 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # run.py PATH-OF-ng-notifyd: the service on a bus of its own, in a home of its own, with numbers of our own
 import json, os, subprocess, sys, tempfile, time
-import dbus
+import dbus, dbus.mainloop.glib
+from gi.repository import GLib
 T = tempfile.mkdtemp(prefix="ngnotify."); os.makedirs(T + "/n")
 env = dict(os.environ, HOME=T, XDG_CONFIG_HOME=T + "/c", XDG_STATE_HOME=T + "/s", NG_NOTIFY_TEST=T + "/n"); os.makedirs(T + "/c")
 open(T + "/bus.conf", "w").write('<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd"><busconfig><type>session</type><listen>unix:dir=%s</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % T)
 bus = subprocess.Popen(["dbus-daemon", "--config-file=" + T + "/bus.conf", "--print-address", "--nofork"], stdout=subprocess.PIPE, text=True)
 env["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.readline().strip()
-conn = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"])
+env["DBUS_SYSTEM_BUS_ADDRESS"] = env["DBUS_SESSION_BUS_ADDRESS"]
+conn = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"], mainloop=dbus.mainloop.glib.DBusGMainLoop())
+heard = []; conn.add_signal_receiver(lambda j: heard.append(json.loads(j)), "Changed", "org.ng.Notify1")
+def pump(seconds):
+    loop = GLib.MainLoop(); GLib.timeout_add(int(seconds * 1000), loop.quit); loop.run()
 def put(name, text): open(T + "/n/" + name, "w").write(text)
 proc = None
-def start():
+def start(real=False):
     global proc
-    proc = subprocess.Popen([sys.argv[1]], env=env)
+    proc = subprocess.Popen([sys.argv[1]], env={k: v for k, v in env.items() if not (real and k == "NG_NOTIFY_TEST")})
     for i in range(100):
         if conn.name_has_owner("org.ng.Notify1"): break
         time.sleep(0.05)
     return dbus.Interface(conn.get_object("org.ng.Notify1", "/org/ng/Notify1", introspect=False), "org.ng.Notify1")
 def stop(): proc.terminate(); proc.wait()
 n = bad = 0
-def entries(**want): return [e for e in json.loads(s.List())["entries"] if all(e.get(k) == v for k, v in want.items())]
+# ("hushed" ones are there only so that the panel hides what was told of them)
+def entries(**want): return [e for e in json.loads(s.List())["entries"] if all(e.get(k) == v for k, v in want.items()) and (e["state"] != "hushed" or "state" in want)]
 def check(what, ok, more=""):
     global n, bad
     n += 1; bad += not ok
@@ -40,10 +46,19 @@ try:
     check("solved for good at 39 %", e["state"] == "solved" and e["value"] == 39 and e["limit"] == 256, e)
     put("inotify", "99 512"); s.Refresh(); check("limit not written: until the restart", entries(watch="inotify")[0]["state"] == "untilRestart", entries())
     stop(); s = start(); check("still there after a restart of the service", len(entries(watch="inotify")) == 1)
+    put("inotify", "40 128"); s.Refresh(); e = entries(watch="inotify"); check("the limit is back where it was (a restart): a memory, no longer solved", len(e) == 1 and e[0]["state"] == "past", e)
+    s.Clear(); put("inotify", "118 128"); s.Refresh(); put("inotify", "99 512"); s.Refresh()
     put("inotify", "480 512"); s.Refresh(); e = entries(watch="inotify"); check("wrong again: the same entry, the second time", len(e) == 1 and e[0]["state"] == "open" and e[0]["count"] == 2 and e[0]["peak"] == 94, e)
     s.Dismiss(e[0]["id"]); s.Refresh(); check("ignored: quiet while it lasts", entries(watch="inotify")[0]["state"] == "ignored")
     record(key="a:9", group="system", rc="org.kde.kded.inotify", event="inotifyinstancelow", title="x"); check("... also when KDE tells again", len(entries()) == 1 and entries()[0]["state"] == "ignored", entries())
     put("inotify", "100 512"); s.Refresh(); check("forgotten when it goes well", entries(watch="inotify") == [], entries())
+    check("... but what was told of it is not news again", "a:9" in entries(state="hushed")[0]["keys"], entries(state="hushed"))
+    put("inotify", "90 100"); s.Refresh()
+    for i in range(10): put("inotify", "89 100"); s.Refresh(); a = entries(watch="inotify"); put("inotify", "91 100"); s.Refresh()
+    check("at the mark it does not come and go", a[0]["state"] == "open" and entries(watch="inotify")[0]["count"] == 1, a)
+    for i in range(3): put("inotify", "80 100"); s.Refresh(); a = entries(watch="inotify"); put("inotify", "91 100"); s.Refresh()
+    e = entries(watch="inotify"); check("better for a moment: not a second time", a[0]["state"] == "eased" and e[0]["state"] == "open" and e[0]["count"] == 1, e)
+    s.Dismiss(e[0]["id"]); put("inotify", "88 100"); s.Refresh(); check("ignored at 88 %: still quiet", entries(watch="inotify")[0]["state"] == "ignored"); put("inotify", "10 100"); s.Refresh(); check("ignored and well, never told: nothing left", entries() == [])
     put("inotify", ""); s.Refresh(); check("cannot be read, nothing open: nothing", entries() == [])
     put("inotify", "500 512"); s.Refresh(); put("inotify", ""); s.Refresh(); check("cannot be read while open: says so", entries()[0]["state"] == "unknown", entries())
     put("inotify", "10 512"); s.Refresh(); s.Clear(); s.Dismiss(entries()[0]["id"]); s.Refresh(); check("dismissed while eased, gone", entries() == [], entries())
@@ -54,27 +69,59 @@ try:
     put("disk", "home 3000000000 500000000000\n"); s.Refresh(); check("3 GB free: open", entries(watch="disk")[0]["state"] == "open")
     put("disk", "home 52000000000 500000000000\n"); s.Refresh(); check("52 of 500 GB: eased, not over", entries(watch="disk")[0]["state"] == "eased")
     put("disk", "home 90000000000 500000000000\n"); s.Refresh(); check("90 GB: solved", entries(watch="disk")[0]["state"] == "solved")
+    s.Clear(); put("disk", "home 4000000000 500000000000\n"); s.Refresh(); f = T + "/s/ng-notify/history.json"; a = os.stat(f).st_ino
+    for i in range(5): put("disk", "home %d 500000000000\n" % (4000000000 + 4096 * i)); s.Refresh()
+    b = os.stat(f).st_ino; put("disk", "home 3700000000 500000000000\n"); s.Refresh(); check("a few bytes: the file is not written again, the value is told", a == b and entries(watch="disk")[0]["free"] == 3700000000)
+    put("disk", "system 90000000000 500000000000\n"); s.Refresh(); check("a disk that is no longer there: a memory", entries(watch="disk")[0]["state"] == "past", entries(watch="disk")); s.Clear()
     put("prepared-update", "[update]\nprepared_ids=a;1;x;f,b;2;x;f,\n"); s.Refresh(); check("two updates", entries(watch="updates")[0]["value"] == 2, entries(watch="updates"))
     os.unlink(T + "/n/prepared-update"); s.Refresh(); check("installed: solved", entries(watch="updates")[0]["state"] == "solved")
+    s.Clear(); put("prepared-update", "prepared_ids=a,\n"); s.Refresh(); stop(); os.unlink(T + "/n/prepared-update"); s = start(); pump(0.4); check("installed while it was not running: solved at once", entries(watch="updates")[0]["state"] == "solved", entries(watch="updates"))
     s.Clear(); check("Clear takes the rest", entries() == [], entries())
     record(key="a:20", group="chat", app="org.telegram.desktop", appName="Telegram", title="Marta", text="segreto")
     e = entries(group="chat")[0]; raw = open(T + "/s/ng-notify/history.json").read()
     check("a message: neither who nor what", "title" not in e and "text" not in e and "Marta" not in raw and "segreto" not in raw, e)
     check("the file is the user's alone", oct(os.stat(T + "/s/ng-notify/history.json").st_mode & 0o777) == "0o600")
     s.SetRule("keepText", dbus.Boolean(True, variant_level=1)); record(key="a:21", group="chat", app="t", title="Marta", text="testo"); check("kept when he wants it", entries(title="Marta")[0]["text"] == "testo")
-    for i in range(3): record(key="a:%d" % (30 + i), group="system", app="nm", title="Rete tornata", text="x")
+    s.SetRule("keepText", dbus.Boolean(False, variant_level=1)); raw = open(f).read(); check("turned off: what was kept goes", "Marta" not in raw and "testo" not in raw and len(entries(group="chat")) == 2, raw)
+    record(key="a:22", group="system", app="ff", title="Luca", text="ciao", urls=["file:///x"], private=True); raw = open(f).read(); check("private though no chat: the same", len(entries(app="ff")) == 1 and "Luca" not in raw and "ciao" not in raw and "///x" not in raw, raw)
+    record(key="a:23", group="system", app="y", title="Luca", text="ciao"); record(key="a:23", group="chat", app="y", title="Luca", text="ciao"); e = entries(app="y"); check("found to be a chat later: its words go", len(e) == 1 and e[0]["group"] == "chat" and "title" not in e[0] and "text" not in e[0], e)
+    record(key="a:24", group="file", title="Copia", failed=True); check("a failed job is kept as failed", entries(title="Copia")[0]["failed"] is True)
+    record(key="a:25", group="system", app="big", title="x" * 70000, text="y" * 70000, urls=["u" * 9000, "file:///a", 3], icon=5); e = entries(app="big")[0]; check("very long or odd fields are cut", len(e["title"]) == 300 and len(e["text"]) == 2000 and e["urls"] == ["file:///a"] and "icon" not in e, len(str(e)))
+    for i in range(3): record(key="a:%d" % (30 + i), group="system", app="nm", rc="networkmanagement", title="Rete tornata", text="x%d" % i)
     e = entries(title="Rete tornata"); check("three times the same: one entry", len(e) == 1 and e[0]["count"] == 3, e)
-    record(key="a:32", group="system", app="nm", title="Rete tornata ora", text="y"); check("replaced: the same entry", len(entries(app="nm")) == 1 and entries(app="nm")[0]["title"] == "Rete tornata ora", entries(app="nm"))
-    s.Closed("a:32"); check("closed by him: gone", entries(app="nm") == [])
+    record(key="a:30", group="system", app="nm", rc="networkmanagement", title="Rete tornata", text="x0"); check("told again by the panel: not a fourth time", entries(app="nm")[0]["count"] == 3)
+    s.Closed("a:31"); s.Closed("a:31"); e = entries(app="nm"); check("one of the three closed: two are left", len(e) == 1 and e[0]["count"] == 2 and e[0]["keys"] == ["a:32", "a:30"], e)
+    record(key="a:32", group="system", app="nm", rc="networkmanagement", title="Rete persa", text="y"); e = entries(app="nm"); check("one of them replaced by something else: an entry of its own", sorted((x["title"], x["count"]) for x in e) == [("Rete persa", 1), ("Rete tornata", 1)], e)
+    record(key="a:32", group="system", app="nm", rc="networkmanagement", title="Rete persa ora", text="y"); check("replaced alone: the same entry", len(entries(app="nm")) == 2 and len(entries(title="Rete persa ora")) == 1, entries(app="nm"))
+    s.Closed("a:32"); s.Closed("a:30"); check("closed by him: gone", entries(app="nm") == [], entries(app="nm"))
+    for i in range(12): record(key="q:%d" % i, group="system", app="nm", title="Uguale", text="x")
+    record(key="q:0", group="system", app="nm", title="Uguale", text="x"); e = entries(title="Uguale"); check("twelve times: all twelve are known", len(e) == 1 and e[0]["count"] == 12 and len(e[0]["keys"]) == 12, e)
+    record(key="r:1", group="system", app="nm", title="Uguale", text="x"); e = entries(title="Uguale")[0]; check("another run of the shell: the old numbers go, the count stays", e["keys"] == ["r:1"] and e["count"] == 13, e)
+    s.Closed("r:1"); check("... and closing it leaves those of before", entries(title="Uguale")[0]["count"] == 12)
+    for t in ("build fallita", "recensione chiesta"): record(key="g:" + t, group="system", app="ff", title="github.com", text=t)
+    check("one title, two texts: two entries", len(entries(title="github.com")) == 2, entries(title="github.com"))
+    for t in ("uno", "due"): record(key="h:" + t, group="system", app="k", rc="k", title="Vuoi?", text=t, acts=True)
+    check("with buttons too", len(entries(title="Vuoi?")) == 2, entries(title="Vuoi?"))
     s.SetRule("keepSilent", dbus.Boolean(False, variant_level=1)); record(key="a:40", group="system", title="zitto", silent=True); check("silent ones not kept if he does not want", entries(title="zitto") == [])
     old = int((time.time() - 20 * 86400) * 1000); stop()
     f = T + "/s/ng-notify/history.json"; l = json.load(open(f)); l.append(dict(id="old", group="system", state="past", updated=old, title="old")); l.append(dict(id="was", group="system", state="solved", solvedAt=old, updated=int(time.time() * 1000), title="was")); json.dump(l, open(f, "w"))
-    s = start(); check("20 days old: gone", entries(id="old") == []); check("solved long ago: a memory", entries(id="was")[0]["state"] == "past")
+    pump(0.2); heard.clear(); s = start(); pump(0.3); check("what grew old meanwhile is announced", len(heard) > 0 and not any(e["id"] == "old" for e in heard[-1]["entries"]), len(heard)); check("20 days old: gone", entries(id="old") == []); check("solved long ago: a memory", entries(id="was")[0]["state"] == "past")
     t = time.time()
     for i in range(600): record(key="b:%d" % i, group="file", title="f%d" % i)
     t = time.time() - t; check("at most 500", len(entries()) == 500, len(entries())); print("     600 records in %.2f s" % t)
     try: s.Record("no"); check("nonsense refused", False)
     except dbus.DBusException: check("nonsense refused", True)
+    s.Clear(); stop(); json.dump([dict(id="l%d" % i, group="file", state="past", updated=int(time.time() * 1000), title="z" * 40000) for i in range(480)], open(f, "w")); s = start(); check("a history of 18 MB is read", len(entries()) == 480, len(entries()))
+    # the real way of the batteries, with a pretend UPower (what else the watchers see is of this computer: read, not checked)
+    mode = T + "/mode"; open(mode, "w").write("ok"); upower = subprocess.Popen([sys.executable, os.path.dirname(os.path.abspath(__file__)) + "/upower.py", env["DBUS_SESSION_BUS_ADDRESS"], mode])
+    while not conn.name_has_owner("org.freedesktop.UPower"): time.sleep(0.05)
+    s.Clear(); stop(); s = start(True); s.Clear(); state = lambda: [e["state"] for e in entries(watch="battery")]
+    record(key="u:1", group="system", rc="powerdevil", event="lowperipheralbattery", title="Batteria quasi scarica"); pump(0.5)
+    e = entries(watch="battery"); check("UPower: open, and what KDE told is tied to it", len(e) == 1 and e[0]["state"] == "open" and e[0]["keys"] == ["u:1"] and entries(title="Batteria quasi scarica") == [], e)
+    for m in ("err", "half"): open(mode, "w").write(m); s.Refresh(); pump(0.4); check("no answer (%s): it stays as it was" % m, state() == ["open"], state())
+    open(mode, "w").write("slow"); s.Refresh(); t = time.time(); s.List(); t = time.time() - t; check("a slow answer keeps nobody waiting", t < 0.3 and state() == ["open"], t)
+    pump(2.5); open(mode, "w").write("ok"); s.Dismiss(entries(watch="battery")[0]["id"]); open(mode, "w").write("err"); s.Refresh(); pump(0.3); open(mode, "w").write("ok"); s.Refresh(); pump(0.4); check("ignored: also after an error", state() == ["ignored"], state())
+    upower.terminate(); upower.wait()
     stop(); open(f, "w").write("{broken"); s = start(); check("a broken file: kept beside, a new one begun", entries() == [] and os.path.exists(T + "/s/ng-notify/history.unread.json"))
 finally:
     stop(); bus.terminate()
