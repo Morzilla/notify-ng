@@ -35,6 +35,9 @@ Item {
 
     readonly property real resolution: (modelInterface.jobDetails?.totalBytes ?? 0) / 100
     property color accent: Kirigami.Theme.highlightColor // (JobItem gives the Plasma style's accent)
+    // (Aurora's second colour, the next hue as Breeze NG makes it when none is chosen: the band goes from one to the
+    // other, as the sliders do, "il grafico della copia in corso dovrebbe essere fatto con il gradiente", 2026-12-20)
+    readonly property color second: Qt.hsla((accent.hslHue + 0.17) % 1.0, accent.hslSaturation, accent.hslLightness, 1)
     readonly property bool hasChart: resolution > 0 && values.length >= 2 && revision >= 0
 
     // the speeds so far, one for each hundredth of the job's bytes, and a revision that tells the drawing to follow
@@ -130,26 +133,51 @@ Item {
             anchors.topMargin: Kirigami.Units.smallSpacing
             readonly property real scaleTop: Math.max(1, root.maxSpeed * 1.7)
             readonly property var line: root.curve(width, height, root.revision)
+            // (the gradient over the part done only, as Breeze NG's sliders over their filled part)
+            readonly property real reached: line.length > 1 ? Math.max(1, line[line.length - 1].x) : width
 
             Shape {
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
                     strokeColor: "transparent"
-                    fillColor: Qt.alpha(root.accent, 0.34)
+                    fillGradient: LinearGradient {
+                        x1: 0; y1: 0; x2: chart.reached; y2: 0
+                        GradientStop { position: 0; color: Qt.alpha(root.accent, 0.72) }
+                        GradientStop { position: 1; color: Qt.alpha(root.second, 0.85) }
+                    }
                     PathPolyline {
                         path: chart.line.length > 1 ? [Qt.point(chart.line[0].x, chart.height)].concat(chart.line, [Qt.point(chart.line[chart.line.length - 1].x, chart.height)]) : []
                     }
                 }
-                ShapePath {
-                    strokeColor: root.accent
-                    strokeWidth: 2
-                    fillColor: "transparent"
-                    joinStyle: ShapePath.RoundJoin
-                    capStyle: ShapePath.RoundCap
-                    PathPolyline {
-                        path: chart.line
+            }
+            // the curve's line in the same gradient (a Canvas: a Shape's line takes one colour only)
+            Canvas {
+                id: lineCanvas
+                anchors.fill: parent
+                readonly property var points: chart.line
+                onPointsChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.reset();
+                    const p = lineCanvas.points;
+                    if (!p || p.length < 2) {
+                        return;
                     }
+                    const g = ctx.createLinearGradient(0, 0, chart.reached, 0);
+                    g.addColorStop(0, Qt.lighter(root.accent, 1.25));
+                    g.addColorStop(1, Qt.lighter(root.second, 1.25));
+                    ctx.strokeStyle = g;
+                    ctx.lineWidth = 2.5;
+                    ctx.lineJoin = "round";
+                    ctx.lineCap = "round";
+                    ctx.beginPath();
+                    ctx.moveTo(p[0].x, p[0].y);
+                    for (let i = 1; i < p.length; ++i) {
+                        ctx.lineTo(p[i].x, p[i].y);
+                    }
+                    ctx.stroke();
                 }
             }
             Accessible.role: Accessible.Chart
@@ -179,7 +207,7 @@ Item {
             x: Math.round(chart.width * Math.max(0, root.values.length - 1) / 100)
             width: 1
             height: parent.height
-            color: root.accent
+            color: root.second
             opacity: 0.8
         }
 

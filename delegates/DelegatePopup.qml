@@ -137,7 +137,9 @@ BaseDelegate {
         text: i18ndc("plasma_applet_org.kde.plasma.notifications", "Percentage of a job", "%1%", delegateRoot.modelInterface.percentage || "0")
         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
         font.weight: Font.Bold
-        color: Kirigami.Theme.hoverColor
+        // (the text's own colour: in the accent on the accent-tinted popup it was hardly read, "la percentuale non si
+        // legge con il colore così", 2026-12-20)
+        color: Kirigami.Theme.textColor
         textFormat: Text.PlainText
     }
 

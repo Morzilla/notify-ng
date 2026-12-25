@@ -225,7 +225,8 @@ ColumnLayout {
             visible: !jobItem.big && jobItem.modelInterface.percentage > 0
             text: i18ndc("plasma_applet_org.kde.plasma.notifications", "Percentage of a job", "%1%", jobItem.modelInterface.percentage || "0")
             font.weight: Font.Bold
-            color: jobItem.accent
+            // (the text's own colour: the accent on the accent-tinted popup was hardly read, 2026-12-20)
+            color: Kirigami.Theme.textColor
             textFormat: Text.PlainText
         }
     }
