@@ -397,10 +397,13 @@ void Service::record(const QJsonObject &said)
         entry = nullptr;
     }
     if (!entry && group == "system"_L1) {
-        // the same thing told again is one entry, that says how many times
+        // the same thing told again is one entry, that says how many times. (Of one day: yesterday's stays where it was in the timeline)
+        const auto dayOf = [](qint64 moment) {
+            return QDateTime::fromMSecsSinceEpoch(moment).date();
+        };
         const QJsonArray all = m_store.all();
         for (const QJsonValue &value : all) {
-            if (isSame(value.toObject(), facts)) {
+            if (isSame(value.toObject(), facts) && dayOf(value["updated"_L1].toInteger()) == dayOf(created)) {
                 QJsonObject again = value.toObject();
                 m_store.remove(again.value("id"_L1).toString());
                 again.insert("count"_L1, again.value("count"_L1).toInt(1) + 1);

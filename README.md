@@ -20,6 +20,13 @@ It is a surface of the layer shell, as Plasma's panels are (`cpp/columnwindow.*`
 long as the screen, then in the order in which the surfaces came. So the column is made anew when a panel is added, and no
 panel has to make room for it.
 
+What still waits or goes on is at the top ("Now"). Under it is one timeline, the newest first, on a rail (`ng/NgEntry.qml`): a node
+with the sign of the kind (conversation, system, file), the days, the hours of today, and a broken stretch where nothing
+happened for three hours or more. What he has not seen yet and the latest entries are open already, as many as fit in the
+first look, three at least; the others are a line and open with a click. This is chosen when the column opens (`choose` in
+`ng/NgColumn.qml`). What comes later is open too, and does not move what he is reading: a button over the list says how many
+came. The signs over the list show one kind alone.
+
 ## Plasma's own applet
 
 In one plasmashell there is one notification server, that of Plasma's library, whichever applet shows it. What would be there

@@ -22,7 +22,9 @@ Rectangle {
     // the buttons go under the words when they are wide, or the title would be cut beside them
     readonly property bool narrow: actions.implicitWidth > width * 0.33 || (actions.implicitWidth > 0 && title.implicitWidth + time.implicitWidth + lead + actions.implicitWidth + NgLook.px(66) > width)
     // the keyboard is in it (a card without a button is reached with Tab itself)
-    readonly property bool held: page.holds(card)
+    readonly property bool holding: page.holds(card)
+    readonly property alias over: hover.hovered
+    readonly property alias replying: field.typing
 
     implicitHeight: Math.max(NgLook.px(56), layout.implicitHeight + NgLook.px(hero ? 26 : 18))
     radius: NgLook.px(hero ? 22 : 19)
@@ -30,7 +32,7 @@ Rectangle {
     border.color: activeFocus ? NgLook.chosenEdge : NgLook.rim
     activeFocusOnTab: entry.buttons.length === 0 && !entry.reply
     Keys.onPressed: event => {
-        if (!field.activeFocus) {
+        if (!field.typing) {
             page.pressed(event, entry, card);
         }
     }
@@ -45,10 +47,10 @@ Rectangle {
         }
     }
     Accessible.role: Accessible.ListItem
-    Accessible.name: [entry.figure ? entry.figure + (entry.unit === "%" || !entry.unit ? entry.unit ?? "" : " " + entry.unit) : "", entry.title, entry.sub, entry.time].filter(Boolean).join(", ")
+    Accessible.name: [entry.figure ? entry.figure + (entry.unit === "%" || !entry.unit ? entry.unit ?? "" : " " + entry.unit) : "", entry.title, entry.sub, entry.at ? NgHistory.spoken(entry.at) : ""].filter(Boolean).join(", ")
 
     HoverHandler {
-        id: over
+        id: hover
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
@@ -123,7 +125,7 @@ Rectangle {
                     }
                     T.AbstractButton {
                         id: away
-                        visible: (over.hovered || card.held) && !(card.entry.rows ?? []).some(row => row.isRunning)
+                        visible: (card.over || card.holding) && !(card.entry.rows ?? []).some(row => row.isRunning)
                         focusPolicy: Qt.TabFocus
                         implicitWidth: NgLook.px(20)
                         implicitHeight: NgLook.px(18)
@@ -198,60 +200,11 @@ Rectangle {
                 }
             }
         }
-        Rectangle {
+        NgReply {
+            id: field
             visible: !!card.entry.reply
             Layout.fillWidth: true
-            implicitHeight: NgLook.px(34)
-            radius: height / 2
-            color: NgLook.control
-            border.width: 1
-            border.color: field.activeFocus ? NgLook.chosenEdge : NgLook.rim
-            TextInput {
-                id: field
-                anchors {
-                    fill: parent
-                    leftMargin: NgLook.px(14)
-                    rightMargin: NgLook.px(38)
-                }
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                color: NgLook.ink
-                selectionColor: NgLook.first
-                font.family: NgLook.family
-                font.pixelSize: NgLook.px(13)
-                activeFocusOnTab: true
-                Accessible.name: hint.text
-                onAccepted: send.click()
-                Keys.onEscapePressed: event => {
-                    event.accepted = text.length > 0;
-                    text = "";
-                }
-                NgLabel {
-                    id: hint
-                    anchors.fill: parent
-                    small: true
-                    visible: field.text.length === 0 && field.preeditText.length === 0
-                    text: card.entry.reply || NgHistory.t("Reply", "Rispondi")
-                }
-            }
-            NgButton {
-                id: send
-                round: true
-                bare: true
-                anchors {
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                }
-                enabled: field.text.trim().length > 0
-                symbol: "document-send-symbolic"
-                text: NgHistory.t("Send", "Invia")
-                onClicked: {
-                    if (enabled) {
-                        card.page.reply(card.entry, field.text);
-                        field.text = "";
-                    }
-                }
-            }
+            owner: card
         }
     }
 }

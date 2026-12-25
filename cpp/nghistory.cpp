@@ -23,6 +23,7 @@
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QUuid>
@@ -335,6 +336,39 @@ QString NgHistory::when(double milliseconds) const
         return locale.toString(moment.time(), QLocale::ShortFormat);
     }
     return days == 1 ? t(u"yesterday"_s, u"ieri"_s) : locale.toString(moment.date(), u"d MMM"_s);
+}
+
+QString NgHistory::clock(double milliseconds) const
+{
+    return QLocale().toString(QDateTime::fromMSecsSinceEpoch(qint64(milliseconds)).time(), QLocale::ShortFormat);
+}
+
+static QString dayOf(const QDate &date)
+{
+    const QLocale locale;
+    const qint64 days = date.daysTo(QDate::currentDate());
+    if (days <= 0) {
+        return italian() ? u"oggi"_s : u"today"_s;
+    }
+    if (days == 1) {
+        return italian() ? u"ieri"_s : u"yesterday"_s;
+    }
+    // (the long date as it is written there, without the year: nothing here is that old)
+    static const QRegularExpression s_year(u"[\\s,./-]*(\\b(de|del)\\b\\s*)?y+"_s);
+    return locale.toString(date, locale.dateFormat(QLocale::LongFormat).remove(s_year).trimmed());
+}
+
+QString NgHistory::day(double milliseconds) const
+{
+    QString day = dayOf(QDateTime::fromMSecsSinceEpoch(qint64(milliseconds)).date());
+    day[0] = day.at(0).toUpper();
+    return day;
+}
+
+QString NgHistory::spoken(double milliseconds) const
+{
+    const QDateTime moment = QDateTime::fromMSecsSinceEpoch(qint64(milliseconds));
+    return t(u"%1 at %2"_s, u"%1 alle %2"_s).arg(dayOf(moment.date()), QLocale().toString(moment.time(), QLocale::ShortFormat));
 }
 
 QString NgHistory::bytes(double size) const

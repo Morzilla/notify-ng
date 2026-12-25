@@ -64,7 +64,9 @@ target_include_directories(org.morzilla.ngnotify PRIVATE ${CMAKE_CURRENT_SOURCE_
 set_source_files_properties(global/Globals.qml ng/NgLook.qml PROPERTIES QT_QML_SINGLETON_TYPE ON)
 foreach(dir components delegates global ng)
     file(GLOB sources CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${dir}/*.qml)
-    ecm_target_qml_sources(org.morzilla.ngnotify SOURCES ${sources} PATH ${dir})
+    # (the signs of the three kinds on the rail)
+    file(GLOB pictures CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${dir}/kind-*.svg)
+    ecm_target_qml_sources(org.morzilla.ngnotify SOURCES ${sources} PATH ${dir} RESOURCES ${pictures})
 endforeach()
 
 qt_generate_wayland_protocol_client_sources(org.morzilla.ngnotify

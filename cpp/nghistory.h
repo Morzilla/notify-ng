@@ -66,6 +66,12 @@ public:
     Q_INVOKABLE QString t(const QString &english, const QString &italian) const;
     // "16:41", "yesterday", "22 Dec"
     Q_INVOKABLE QString when(double milliseconds) const;
+    // "16:41"
+    Q_INVOKABLE QString clock(double milliseconds) const;
+    // "Today", "Yesterday", "Monday 21 December"
+    Q_INVOKABLE QString day(double milliseconds) const;
+    // for a screen reader: "yesterday at 16:41"
+    Q_INVOKABLE QString spoken(double milliseconds) const;
     Q_INVOKABLE QString bytes(double size) const;
 
 Q_SIGNALS:
