@@ -1,0 +1,141 @@
+/*
+    SPDX-FileCopyrightText: 2026 Morzilla
+
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+// What Plasma has now, one object for each notification and job (never grouped, never cut), and what of it is told to the
+// history. The notifications of a portal, which the server does not announce, pass here too.
+
+import QtQuick
+import org.kde.notificationmanager as NotificationManager
+import plasma.applet.org.kde.plasma.notifications
+
+QtObject {
+    id: root
+
+    required property NotificationManager.Settings settings
+    // anything in them is another
+    signal changed
+    readonly property int count: rows.count
+
+    function at(index: int): QtObject {
+        return rows.objectAt(index);
+    }
+
+    function close(row) {
+        model.close(model.index(row.index, 0));
+    }
+    function invoke(row, name: string) {
+        const after = row.resident ? NotificationManager.Notifications.None : NotificationManager.Notifications.Close;
+        if (name === "default") {
+            model.invokeDefaultAction(model.index(row.index, 0), after);
+        } else {
+            model.invokeAction(model.index(row.index, 0), name, after);
+        }
+    }
+    function reply(row, text: string) {
+        model.reply(model.index(row.index, 0), text, row.resident ? NotificationManager.Notifications.None : NotificationManager.Notifications.Close);
+    }
+    function suspend(row) {
+        model.suspendJob(model.index(row.index, 0));
+    }
+    function resume(row) {
+        model.resumeJob(model.index(row.index, 0));
+    }
+    function kill(row) {
+        model.killJob(model.index(row.index, 0));
+    }
+
+    property NotificationManager.Notifications model: NotificationManager.Notifications {
+        showNotifications: true
+        showJobs: root.settings.jobsInNotifications
+        showExpired: true
+        showDismissed: true
+        showAddedDuringInhibition: true
+        ignoreBlacklistDuringInhibition: true
+        blacklistedDesktopEntries: root.settings.historyBlacklistedApplications
+        blacklistedNotifyRcNames: root.settings.historyBlacklistedServices
+        groupMode: NotificationManager.Notifications.GroupDisabled
+        sortMode: NotificationManager.Notifications.SortByDate
+        urgencies: NotificationManager.Notifications.CriticalUrgency | NotificationManager.Notifications.NormalUrgency
+            | (root.settings.lowPriorityHistory ? NotificationManager.Notifications.LowUrgency : 0)
+    }
+
+    property Instantiator rows: Instantiator {
+        model: root.model
+        onObjectAdded: root.changed()
+        onObjectRemoved: root.changed()
+        delegate: QtObject {
+            id: row
+
+            required property int index
+            required property var model
+            required property string notificationId
+            required property int type
+            required property string desktopEntry
+            required property string notifyRcName
+            required property string applicationName
+            required property string applicationIconName
+            required property string originName
+            required property string summary
+            required property string body
+            required property var image
+            required property string iconName
+            required property list<url> urls
+            required property date created
+            required property date updated
+            required property list<string> actionNames
+            required property list<string> actionLabels
+            required property bool hasDefaultAction
+            required property string defaultActionLabel
+            required property bool hasReplyAction
+            required property string replyPlaceholderText
+            required property bool resident
+            required property int jobState
+            required property int percentage
+            required property int jobError
+            required property bool suspendable
+            required property bool killable
+            required property QtObject jobDetails
+            required property bool wasAddedDuringInhibition
+            required property var hints
+            readonly property bool isTransient: !!model.transient
+            readonly property bool isJob: type === NotificationManager.Notifications.JobType
+            readonly property bool isRunning: isJob && jobState !== NotificationManager.Notifications.JobStateStopped
+            // (jobs and notifications are numbered apart, both from 1)
+            readonly property string key: NgHistory.session + (isJob ? ":job" : ":") + notificationId
+            readonly property real when: (isNaN(updated) ? created : updated).getTime()
+            readonly property list<url> files: isJob ? (jobDetails?.effectiveDestUrl && jobDetails.effectiveDestUrl.toString().length > 0 ? [jobDetails.effectiveDestUrl] : []) : urls
+            readonly property string group: isJob ? "file" : NgHistory.groupOf(desktopEntry, String(model.category ?? ""), files.length > 0)
+            // (a notification's text can be written in tags)
+            readonly property string plain: body.replace(/<br\s*\/?>/g, " ").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim()
+
+            onSummaryChanged: later()
+            onBodyChanged: later()
+            onUpdatedChanged: later()
+            onJobStateChanged: later()
+            onPercentageChanged: root.changed()
+            onActionNamesChanged: root.changed()
+            onUrlsChanged: later()
+            Component.onCompleted: later()
+
+            function later() {
+                root.changed();
+                Qt.callLater(tell);
+            }
+            function tell() {
+                // (what is only for the moment, and a job until it is done, are not history)
+                if (isTransient || isRunning || (summary.length === 0 && !isJob)) {
+                    return;
+                }
+                NgHistory.record({
+                    key: key, group: group, app: desktopEntry, rc: notifyRcName, event: String((hints ?? {})["x-kde-eventId"] ?? ""),
+                    appName: applicationName, icon: applicationIconName, title: summary || applicationName,
+                    text: isJob ? (jobError ? (jobDetails?.text ?? "") : "") : plain.slice(0, 2000),
+                    urls: files.slice(0, 20).map(url => url.toString()), created: when, silent: wasAddedDuringInhibition, failed: isJob && jobError !== 0
+                });
+            }
+        }
+    }
+}

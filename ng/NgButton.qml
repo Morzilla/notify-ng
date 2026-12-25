@@ -1,0 +1,79 @@
+/*
+    SPDX-FileCopyrightText: 2026 Morzilla
+
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+import QtQuick
+import QtQuick.Templates as T
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.components as PC3
+import plasma.applet.org.kde.plasma.notifications
+
+T.AbstractButton {
+    id: button
+
+    property bool strong: false
+    property bool bare: false
+    property bool round: false
+    property bool lock: false
+    property string symbol
+    property string tail
+    property string hint
+
+    implicitHeight: NgLook.px(32)
+    implicitWidth: round ? implicitHeight : Math.ceil(row.implicitWidth) + NgLook.px(bare ? 16 : 26)
+    hoverEnabled: true
+    focusPolicy: Qt.TabFocus
+    opacity: enabled ? 1 : 0.5
+    Accessible.name: text
+    Accessible.description: hint
+    Keys.onReturnPressed: click()
+    Keys.onEnterPressed: click()
+
+    PC3.ToolTip.text: round ? text : hint
+    PC3.ToolTip.visible: PC3.ToolTip.text.length > 0 && hovered && !down
+    PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+    background: Rectangle {
+        radius: height / 2
+        color: button.strong ? (button.hovered ? Qt.alpha(NgLook.pillOn, Math.min(1, NgLook.pillOn.a + 0.14)) : NgLook.pillOn) : button.hovered || button.down ? NgLook.chosen : button.bare ? "transparent" : NgLook.control
+        border.width: button.visualFocus ? Math.max(1, NgLook.px(1.5)) : button.bare ? 0 : 1
+        border.color: button.visualFocus ? NgLook.chosenEdge : NgLook.rim
+    }
+    contentItem: Item {
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: NgLook.px(6)
+            Kirigami.Icon {
+                visible: button.symbol.length > 0
+                width: NgLook.px(button.round ? 16 : 14)
+                height: width
+                anchors.verticalCenter: parent.verticalCenter
+                source: button.symbol
+                isMask: true
+                color: NgLook.ink
+                roundToIconSize: false
+            }
+            NgLabel {
+                visible: !button.round && text.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: button.text
+                color: button.bare ? NgLook.accent : NgLook.ink
+                font.pixelSize: NgLook.px(12.5)
+                font.weight: button.strong ? Font.DemiBold : Font.Normal
+            }
+            Kirigami.Icon {
+                visible: button.lock || button.tail.length > 0
+                width: NgLook.px(12)
+                height: width
+                anchors.verticalCenter: parent.verticalCenter
+                source: button.lock ? "lock-symbolic" : button.tail
+                isMask: true
+                color: NgLook.soft
+                roundToIconSize: false
+            }
+        }
+    }
+}

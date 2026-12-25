@@ -522,8 +522,27 @@ ContainmentItem {
 
             backgroundHints: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground) ? PlasmaCore.AppletPopup.SolidBackground : PlasmaCore.AppletPopup.StandardBackground
 
+            // NG: the height it has for every other applet (see ngColumn in ExpandedRepresentation.qml)
+            property int ngUsual: 0
+            readonly property bool ngColumn: expandedRepresentation.ngColumn
+            function ngBack() {
+                if (ngUsual > 0) {
+                    height = ngUsual;
+                    ngUsual = 0;
+                }
+            }
+            onNgColumnChanged: {
+                if (ngColumn) {
+                    ngUsual = height;
+                } else {
+                    Qt.callLater(ngBack);
+                }
+            }
+
             onVisibleChanged: {
                 if (!visible) {
+                    // (now, before the window writes its size down)
+                    ngBack();
                     expandedSync.restart();
                 } else {
                     dialog.requestActivate();
