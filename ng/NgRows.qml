@@ -25,8 +25,9 @@ QtObject {
     // What came since he last looked and has no popup any more. (Plasma's model counts nothing as long as one is still active,
     // and a critical one can be that for days)
     property date lastRead
-    // the kind that the column shows alone, and what came meanwhile that is not in it (by its key): not seen, whatever was seen since
-    property string only
+    // what the column shows of them (something with `letsRow(row)`, or null: all), and what came meanwhile that is not in it (by its key): not
+    // seen, whatever was seen since
+    property var lens: null
     property var missed: ({})
     onMissedChanged: Qt.callLater(number)
     property int fresh: 0
@@ -62,7 +63,7 @@ QtObject {
         return false;
     }
     function isShown(row): bool {
-        return (!only || row.group === only || row.isPressing || row.isRunning) && (row.isJob || row.summary.length > 0) && !(row.isTransient && row.notifyRcName === "libnotificationmanager")
+        return (!lens || row.isPressing || row.isRunning || lens.letsRow(row)) && (row.isJob || row.summary.length > 0) && !(row.isTransient && row.notifyRcName === "libnotificationmanager")
             && !NgHistory.entries.some(e => (e.state === "ignored" || e.state === "hushed") && (e.keys ?? []).includes(row.key));
     }
     // What was in the column in front of him is read, also when "do not disturb" ends
@@ -121,10 +122,12 @@ QtObject {
 
     // --- taken away, with a moment to think again: Plasma's notifications are closed (and their programs told) when it is over
 
-    // What goes: [{id, rows: [{key, when}], updated}]. The column does not show it (isLeaving), and says so with "Undo" as long as it is there
+    // What goes: [{id, rows: [{key, when}], updated}]. The column does not show it (isLeaving), and says so with "Undo" as long as it
+    // is there: it says too when it is over (commit). The timer is only for a column that does not
     property var leaving: []
+    onLeavingChanged: changed()
     readonly property bool canUndo: leaving.length > 0
-    property int undoTime: 7000
+    property int undoTime: 120000
     property Timer leaveTimer: Timer {
         interval: root.undoTime
         onTriggered: root.commit()
@@ -132,8 +135,11 @@ QtObject {
     // @p entries: of the column, {id, rows}. What was going goes at once
     function remove(entries) {
         commit();
+        const known = {};
+        // (a thing that is followed has another value every minute: that is no news)
+        NgHistory.entries.forEach(e => known[e.id] = e.watch ? 0 : e.updated);
         leaving = entries.map(entry => ({
-            id: entry.id || "", updated: NgHistory.entries.find(e => e.id === entry.id)?.updated ?? 0,
+            id: entry.id || "", updated: known[entry.id] ?? 0,
             rows: entry.rows.filter(row => row && !row.isRunning).map(row => ({ key: row.key, when: row.when }))
         }));
         if (canUndo) {
@@ -147,7 +153,12 @@ QtObject {
     // (also when the column closes)
     function commit() {
         leaveTimer.stop();
-        const going = leaving, ids = [];
+        if (!canUndo) {
+            return;
+        }
+        const going = leaving, ids = [], known = {};
+        NgHistory.entries.forEach(e => known[e.id] = e.watch ? 0 : e.updated);
+        gone = NgLook.dict(going.filter(one => one.id && known[one.id] === one.updated).map(one => [one.id, one.updated]));
         leaving = [];
         for (const one of going) {
             for (let i = count - 1; i >= 0; --i) {
@@ -157,7 +168,7 @@ QtObject {
                 }
             }
             // (told again meanwhile: that is news, and stays)
-            if (one.id && NgHistory.entries.some(e => e.id === one.id && e.updated === one.updated)) {
+            if (one.id && known[one.id] === one.updated) {
                 ids.push(one.id);
             }
         }
@@ -165,10 +176,15 @@ QtObject {
             NgHistory.dismissAll(ids);
         }
     }
-    // @p id of an entry, @p row of one that has none (or null)
-    function isLeaving(id: string, row): bool {
-        return leaving.some(one => id && one.id === id ? NgHistory.entries.some(e => e.id === id && e.updated === one.updated)
-            : !!row && one.rows.some(known => known.key === row.key && known.when === row.when));
+    readonly property var leavingIds: NgLook.dict(leaving.filter(one => one.id).map(one => [one.id, one.updated]))
+    readonly property var leavingRows: NgLook.dict([].concat(...leaving.map(one => one.rows)).map(row => [row.key, row.when]))
+    // (taken away for good, and the history has not answered yet)
+    property var gone: ({})
+    // @p entry of the history, or null, @p row of one that has none
+    function isLeaving(entry, row): bool {
+        const at = entry ? (entry.watch ? 0 : entry.updated) : 0;
+        // (a thing that is followed is there still, ignored)
+        return entry ? leavingIds[entry.id] === at || (gone[entry.id] === at && !entry.watch) : leavingRows[row.key] === row.when;
     }
 
     // --- what comes back

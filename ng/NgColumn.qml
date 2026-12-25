@@ -14,7 +14,6 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
-import org.kde.plasma.extras as PlasmaExtras
 import plasma.applet.org.morzilla.ngnotify
 
 FocusScope {
@@ -32,7 +31,7 @@ FocusScope {
     property int silent: 0
     property var busy: ({})
     property string trouble
-    readonly property bool empty: nowList.count + pastList.count === 0
+    readonly property bool empty: nowList.count + pinList.count + pastList.count === 0 && !sift.active
 
     // What came after this moment is new to him: it is what he had seen when the column was closed
     property real since: 0
@@ -45,12 +44,28 @@ FocusScope {
     property var drafts: ({})
     // a notification that was here before the service took it in keeps its key: its entry stays the same one
     property var aliases: ({})
-    // the kind that is shown alone, what was there when he chose it, and the kinds where something came since
-    property string kind
+    // what of it is shown, what was there when he chose that, and the categories where something is new
+    readonly property NgSift sift: NgSift {
+        onTurned: page.narrow()
+    }
     property var before: ({})
     property var news: ({})
     property var kinds: []
-    readonly property string onlyThese: t("only %1", "solo %1").arg(kindName(kind).toLowerCase())
+    // the programs there are, the days, and how many the filter hides
+    property var programs: []
+    property var days: []
+    property int unshown: 0
+    // how many are new, among those of the chosen categories, and whether there is something to answer
+    property int unseen: 0
+    property bool anyTodo: false
+    // the programs without popups for a while
+    property var muted: []
+    // not pinned any more, as long as he can think again: {id: true}
+    property var loose: ({})
+    // how many of the list are to come back
+    property int laterCount: 0
+    // the first ones that were found, open
+    property var foundWide: ({})
     // what is finished in the list as it is now: what "clear" takes away
     property var finished: []
     // what came above what he is reading, by its key
@@ -58,7 +73,8 @@ FocusScope {
     readonly property int above: Object.keys(over).length
     // what came in a hidden kind while the column was open the last time: he has not seen it
     property var late: ({})
-    // when each entry was, as it was made last, and the kinds of those he has missed
+    // when each entry was, as it was made last, all of them, and those he has missed
+    property var lot: []
     property var moments: ({})
     property var hidden: ({})
     // the last of the timeline that is shown: what comes does not push it out while he is at the list
@@ -96,7 +112,9 @@ FocusScope {
             wide = {};
             chosen = {};
             aliases = {};
-            kind = "";
+            menu.close();
+            toast.finish();
+            sift.reset();
             news = {};
             over = {};
             oldest = Infinity;
@@ -112,8 +130,9 @@ FocusScope {
     // (what is not in the list is not seen: it has its popup)
     Binding {
         target: page.rows
-        property: "only"
-        value: page.shown ? page.kind : ""
+        property: "lens"
+        value: page.shown && page.sift.active ? page : null
+        restoreMode: Binding.RestoreNone
     }
     Timer {
         interval: 5000
@@ -167,14 +186,20 @@ FocusScope {
         busy = all;
         rebuild();
     }
+    readonly property var kindNames: NgLook.dict(NgHistory.categories.map(kind => [kind.id, kind.longName]))
     function kindName(kind: string): string {
-        return kinder.nameOf(kind);
+        return kindNames[kind] ?? "";
     }
 
     // --- what is open
 
     function isWide(key: string): bool {
-        return chosen[key] ?? key in wide;
+        const entry = byKey[key];
+        if (entry && (entry.later || entry.pinned)) {
+            // (a line, as long as he does not open it)
+            return chosen[key] === true;
+        }
+        return chosen[key] ?? (sift.words ? key in foundWide : key in wide);
     }
     function toggle(row: NgEntry) {
         const all = Object.assign({}, chosen);
@@ -224,6 +249,19 @@ FocusScope {
 
     // --- the timeline
 
+    // Over the timeline, on the same rail: what is to come back, the last first
+    function placeLater(list, waits: bool) {
+        list.forEach((entry, i) => {
+            entry.section = t("Later", "Più tardi");
+            entry.mark = i === 0 && waits ? { section: entry.section } : {};
+            entry.air = 0;
+            entry.first = i === 0;
+            entry.last = i === list.length - 1 && pastCount === 0;
+            entry.hour = NgHistory.clock(entry.until);
+            entry.day = NgHistory.shortDay(entry.until);
+            entry.fresh = false;
+        });
+    }
     // What stands on the rail before each entry. All of it is reckoned anew every few seconds: an hour or midnight may pass while it is open
     function place(list, waits: bool) {
         const moment = Date.now(), today = new Date(moment).toDateString(), hour = 3600000;
@@ -248,10 +286,9 @@ FocusScope {
             if (i === 0 && !waits) {
                 entry.mark = {};
             }
-            entry.first = i === 0;
+            entry.first = i === 0 && laterCount === 0;
             entry.last = i === list.length - 1 && list.length === pastCount;
             entry.hour = NgHistory.clock(entry.at);
-            entry.fresh = isFresh(entry);
             last = entry;
             section = its;
         });
@@ -290,6 +327,10 @@ FocusScope {
         id: nowList
     }
     ListModel {
+        id: pinList
+    }
+    // (what is to come back, then the timeline)
+    ListModel {
         id: pastList
     }
 
@@ -303,13 +344,13 @@ FocusScope {
         anchorAt = item ? item.mapToItem(inside, 0, 0).y - flick.contentY : 0;
     }
     // the entry he is at (the pointer, the keyboard, a half written answer), or the first in sight when he has scrolled. One that is
-    // told again goes up to the top, and is not followed there. @p stay: when each entry is now, "now" for what waits
+    // told again goes up to the top, and is not followed there. @p stay: the place of each entry now (its `spot`)
     function pick(stay): Item {
         const all = [];
-        for (const items of [nowItems, pastItems]) {
+        for (const items of [nowItems, pinItems, pastItems]) {
             for (let i = 0; i < items.count; ++i) {
                 const item = items.itemAt(i);
-                if (item && item.key in stay && stay[item.key] === (items === nowItems ? "now" : byKey[item.key]?.at)) {
+                if (item && item.key in stay && stay[item.key] === byKey[item.key]?.spot) {
                     all.push(item);
                 }
             }
@@ -338,11 +379,11 @@ FocusScope {
     property string reading
     property bool readingNow: true
     function look() {
-        let text = "", inNow = nowList.count > 0;
+        let text = "", inNow = nowList.count + pinList.count + muted.length > 0;
         const top = flick.contentY - timeline.y;
         for (let i = 0; i < pastItems.count; ++i) {
             const item = pastItems.itemAt(i);
-            if (item && item.entry.section && ((i === 0 && !inNow) || item.y + (item.mark.section ? NgLook.px(20) : 0) <= top)) {
+            if (item && item.entry.section && ((i === 0 && !inNow) || item.y <= top + NgLook.px(6))) {
                 text = item.entry.section;
                 inNow = false;
             } else if (item && item.y > top) {
@@ -463,6 +504,19 @@ FocusScope {
         return entry;
     }
 
+    // What the filters, the menus and the categories know of an entry, of the history (@p e), of Plasma (@p row) or of both
+    function traits(e, row): var {
+        const its = e ?? row, facts = row?.facts ?? {};
+        const title = row?.summary || e?.title || "", text = (row && !row.isJob ? row.plain : "") || e?.text || "";
+        return {
+            ref: e?.id ?? row.key, category: its.category, program: its.program, programName: e?.appName || row?.applicationName || "", programIcon: e?.icon || row?.applicationIconName || "",
+            kindKey: e ? e.kindKey : row.notifyRcName ? row.event : "", watch: e?.watch ?? "", group: its.group,
+            pinned: !!e?.pinned && !(e.id in loose), until: e?.until ?? 0, secret: e ? !!e.private || e.group === "chat" : !!facts.private,
+            todo: !!row && (row.actionNames.length > 0 || row.hasReplyAction), told: { title: title, text: text },
+            words: [title, text, e?.appName || row?.applicationName || ""].join(" ")
+        };
+    }
+
     // a notification or a job that Plasma still has
     function showRow(row, stored): var {
         const entry = {
@@ -500,7 +554,7 @@ FocusScope {
             }
             return entry;
         }
-        entry.message = row.group === "chat";
+        entry.message = row.category === "messages" || row.category === "mail";
         // (a picture of who writes, not the program's own icon again)
         entry.face = row.image && row.group === "chat" ? row.image : "";
         const picture = row.files.find(url => NgHistory.isPicture(url) && NgHistory.exists(url)) ?? (row.files.length === 1 && NgHistory.exists(row.files[0]) ? row.files[0] : undefined);
@@ -513,6 +567,10 @@ FocusScope {
         }
         if (row.hasDefaultAction && !row.actionLabels.includes(row.defaultActionLabel)) {
             buttons.unshift({ id: "invoke", name: "default", label: row.defaultActionLabel || t("View", "Vedi") });
+        }
+        const code = NgHistory.codeIn(row.summary, row.plain);
+        if (code) {
+            buttons.unshift({ id: "code", code: code, symbol: "sign-copy", strong: true, label: t("Copy code", "Copia codice") });
         }
         entry.buttons = (buttons.length > 0 ? buttons : fileButtons(row.files, false)).slice(0, 3);
         if (row.files.length > 0 && !row.files.some(url => NgHistory.exists(url))) {
@@ -530,8 +588,11 @@ FocusScope {
         const urls = (e.urls ?? []).filter(url => NgHistory.exists(url));
         const entry = {
             id: e.id, group: e.group, live: false, open: false, count: e.count, at: Math.max(e.updated, e.back ?? 0), time: NgHistory.when(Math.max(e.updated, e.back ?? 0)), rows: [], icon: e.icon,
-            wrong: !!e.failed, title: e.title || (e.group === "chat" ? t("Message on %1", "Messaggio su %1").arg(e.appName || "") : e.appName || t("Notification", "Notifica")), sub: e.text ?? "", buttons: []
+            wrong: !!e.failed, title: e.title || e.appName || t("Notification", "Notifica"), sub: e.text ?? "", buttons: []
         };
+        if ((e.private || e.group === "chat") && !e.title && !e.text) {
+            entry.sub = t("Text not kept", "Testo non conservato");
+        }
         if (e.group === "file") {
             entry.buttons = e.failed ? [] : fileButtons(urls, false);
             entry.picture = e.failed ? undefined : urls.find(url => NgHistory.isPicture(url));
@@ -557,12 +618,16 @@ FocusScope {
             }
         }
         const all = [];
+        const freed = {};
         for (const e of NgHistory.entries) {
+            if (e.pinned && e.id in loose) {
+                freed[e.id] = true;
+            }
             const mine = (e.keys ?? []).map(key => live.get(key)).filter(Boolean);
             for (const row of mine) {
                 live.delete(row.key);
             }
-            if (e.state === "ignored" || e.state === "hushed") {
+            if (e.state === "ignored" || e.state === "hushed" || rows.isLeaving(e, null)) {
                 continue;
             }
             // (a memory is written out only when it is shown, below: there can be hundreds)
@@ -575,8 +640,11 @@ FocusScope {
                 entry.at = e.back;
                 entry.time = NgHistory.when(e.back);
             }
+            Object.assign(entry, traits(e, its[its.length - 1] ?? null));
             // (pinned or put off: "clear" is not for it)
             entry.chosen = rows.isChosen(e);
+            entry.later = entry.until > 0;
+            entry.open = entry.open && !entry.later;
             entry.keys = e.keys ?? [];
             entry.key = aliases[e.id] ?? e.id;
             if (shown && entry.key === e.id && !(e.id in byKey)) {
@@ -588,7 +656,10 @@ FocusScope {
             all.push(entry);
         }
         for (const row of live.values()) {
-            const entry = showRow(row, null);
+            if (rows.isLeaving(null, row)) {
+                continue;
+            }
+            const entry = Object.assign(showRow(row, null), traits(null, row));
             entry.key = "r:" + row.key;
             entry.keys = [row.key];
             all.push(entry);
@@ -604,37 +675,64 @@ FocusScope {
         all.forEach(entry => now[entry.key] = entry.at);
         moments = now;
 
-        kinds = ["chat", "system", "file"].filter(kind => all.some(entry => entry.group === kind));
-        if (kind && !kinds.includes(kind)) {
-            setKind("");
-        }
-        // (what waits for him or goes on is there also while one kind is shown alone)
-        const seen = entry => !kind || entry.group === kind || entry.open;
-        const missed = {}, unread = {}, out = {};
+        lot = all;
+        loose = freed;
+        const there = {}, fresh = {}, unread = {}, out = {}, makers = {};
         for (const entry of all) {
+            entry.fresh = !entry.later && isFresh(entry);
+            there[entry.category] = true;
+            if (entry.program) {
+                makers[entry.program] = makers[entry.program] ?? { program: entry.program, name: entry.programName || entry.program, icon: entry.programIcon };
+            }
+            // (what goes on is no news)
+            if (entry.fresh && !entry.open) {
+                fresh[entry.category] = true;
+            }
             if (!seen(entry) && !(entry.at <= before[entry.key])) {
-                missed[entry.group] = true;
-                out[entry.key] = entry.group;
+                out[entry.key] = true;
                 entry.keys.forEach(key => unread[key] = true);
             }
         }
-        news = missed;
+        kinds = NgHistory.categories.map(kind => kind.id).filter(kind => kind in there || kind in sift.kinds);
+        programs = Object.values(makers).sort((a, b) => a.name.localeCompare(b.name));
+        news = fresh;
         hidden = out;
         if (shown) {
             rows.missed = unread;
         }
+        const moment = Date.now();
+        muted = NgHistory.silenced.filter(one => one.until > moment);
+        unseen = all.filter(entry => entry.fresh && !entry.open && sift.sorts(entry)).length;
+        anyTodo = all.some(entry => entry.todo && !entry.open);
+        unshown = all.filter(entry => !seen(entry) && (!sift.words || NgHistory.matches(sift.words, entry.words))).length;
+        const later = all.filter(entry => entry.later && seen(entry)).sort((a, b) => b.until - a.until);
+        const pins = all.filter(entry => entry.pinned && !entry.later && !entry.open && seen(entry)).sort((a, b) => b.at - a.at);
         const waiting = all.filter(entry => entry.open && seen(entry)).sort((a, b) => ((b.wrong ? 1 : 0) - (a.wrong ? 1 : 0)) || b.at - a.at);
-        let past = all.filter(entry => !entry.open && seen(entry)).sort((a, b) => b.at - a.at);
+        let past = all.filter(entry => !entry.open && !entry.later && !entry.pinned && seen(entry)).sort((a, b) => b.at - a.at);
         pastCount = past.length;
-        const stay = {};
-        past.forEach(entry => stay[entry.key] = entry.at);
-        waiting.forEach(entry => stay[entry.key] = "now");
+        laterCount = later.length;
+        past.forEach(entry => entry.spot = entry.at);
+        waiting.forEach(entry => entry.spot = "now");
+        pins.forEach(entry => entry.spot = "pin");
+        later.forEach(entry => entry.spot = "later");
+        const stay = {}, daily = {};
+        waiting.concat(pins, later, past).forEach(entry => stay[entry.key] = entry.spot);
+        past.forEach((entry, i) => {
+            const day = new Date(entry.at).toDateString();
+            daily[day] = daily[day] ?? { day: day, name: capital(NgHistory.shortDay(entry.at)), index: i, key: entry.key };
+        });
+        days = Object.values(daily);
         const reading = shown ? pick(stay) : null;
         past = past.slice(0, Math.max(most, reading ? past.filter(entry => entry.at >= oldest).length : 0));
         oldest = past.length > 0 ? past[past.length - 1].at : Infinity;
         // (a memory is written out only when it is shown)
-        past = past.map(entry => entry.past ? Object.assign(showPast(entry.past), { key: entry.key, keys: entry.keys }) : entry);
-        place(past, waiting.length > 0);
+        const write = entry => entry.past ? Object.assign({}, entry, showPast(entry.past), { at: entry.at }) : entry;
+        past = past.map(write);
+        const comes = later.map(write), pinned = pins.map(write);
+        const over = waiting.length + pinned.length + muted.length > 0;
+        placeLater(comes, over);
+        place(past, over || comes.length > 0);
+        foundWide = NgLook.dict((sift.words ? past.slice(0, 6) : []).map(entry => [entry.key, true]));
         if (choosing) {
             choose(waiting, past);
             // (at the login the service may not have answered yet)
@@ -649,69 +747,68 @@ FocusScope {
                 come[entry.key] = true;
             }
         }
+        for (const entry of comes.concat(pinned)) {
+            known[entry.key] = entry;
+        }
         if (Object.keys(come).length > 0) {
             wide = Object.assign({}, wide, come);
         }
-        const order = waiting.concat(past).map(entry => entry.key);
+        const order = waiting.concat(pinned, comes, past).map(entry => entry.key);
         // (told again it is news too)
         const at = reading ? order.indexOf(reading.key) : -1, came = {};
         order.slice(0, Math.max(0, at)).forEach(key => {
-            if (key in over || (known[key].at > openedAt && (!(key in byKey) || (!known[key].open && known[key].at > byKey[key].at)))) {
+            if (key in page.over || (known[key].at > openedAt && (!(key in byKey) || (!known[key].open && known[key].at > byKey[key].at)))) {
                 came[key] = true;
             }
         });
-        over = came;
+        page.over = came;
         keepStill(at >= 0 ? reading : null);
         if (at < 0) {
             flick.room = 0;
         }
         byKey = known;
+        const held = shown ? stops().find(item => holds(item))?.entry?.key : undefined;
         sync(nowList, waiting.map(entry => entry.key));
-        sync(pastList, past.map(entry => entry.key));
+        sync(pinList, pinned.map(entry => entry.key));
+        sync(pastList, comes.concat(past).map(entry => entry.key));
 
-        const going = waiting.filter(entry => entry.rows.some(row => row.isRunning)).length, toSee = waiting.length - going, unseen = past.filter(entry => entry.fresh).length;
-        note = waiting.length > 0 ? [toSee > 0 ? t("%1 to look at", "%1 da vedere").arg(toSee) : "", going > 0 ? t("%1 in progress", "%1 in corso").arg(going) : ""].filter(Boolean).join(", ")
-            : unseen > 0 ? fresh(unseen) : "";
+        // (pinned, it is another item: the keyboard goes with it)
+        if (held && held in known && !stops().some(item => holds(item))) {
+            focusOn(held, byKeys ? Qt.TabFocusReason : Qt.OtherFocusReason);
+        }
+
+        const going = waiting.filter(entry => entry.rows.some(row => row.isRunning)).length, toSee = waiting.length - going;
+        note = [toSee > 0 ? t("%1 to look at", "%1 da vedere").arg(toSee) : "", going > 0 ? t("%1 in progress", "%1 in corso").arg(going) : ""].filter(Boolean).join(", ");
         // (the same measure as NgRows.clear, for the kind that is shown)
         finished = all.filter(entry => !entry.open && !entry.chosen && seen(entry) && (entry.rows.length === 0 || entry.solved || entry.rows.some(row => row.isOver)));
         clearable = finished.length;
         silent = hushed;
         look();
     }
-    // What is over goes; of one kind alone when only that is shown, as he does not see the others
+    // What is over goes; only what he sees when not all of it is shown
     function clear() {
-        if (!kind) {
-            rows.clear();
-            return;
-        }
-        const ids = [];
-        for (const entry of finished) {
-            // (told again a moment ago: its popup is still there)
-            if (!entry.solved && entry.rows.some(row => !row.isOver)) {
-                continue;
-            }
-            entry.rows.slice().forEach(row => rows.close(row));
-            const id = entry.id || entry.past?.id;
-            if (id) {
-                ids.push(id);
-            }
-        }
-        NgHistory.dismissAll(ids);
+        // (told again a moment ago: its popup is still there)
+        const going = finished.filter(entry => entry.solved || !entry.rows.some(row => !row.isOver));
+        away(going, t("%1 removed", going.length === 1 ? "%1 tolta" : "%1 tolte").arg(going.length));
     }
-    // one kind alone, or all of them
-    function setKind(which: string) {
-        // (what he has missed so far stays missed until its kind is shown)
+    // (what waits for him or goes on is there whatever is chosen)
+    function seen(entry): bool {
+        return entry.open || !sift.active || sift.lets(entry);
+    }
+    // of what comes while the column is open
+    function letsRow(row): bool {
+        return sift.lets(Object.assign(traits(null, row), { fresh: true }));
+    }
+    // he has chosen something else to see
+    function narrow() {
+        // (what he has missed so far stays missed until it is shown)
         const all = Object.assign({}, moments);
-        for (const key in hidden) {
-            if (hidden[key] !== which) {
-                delete all[key];
+        for (const entry of lot) {
+            if (entry.key in hidden && !seen(entry)) {
+                delete all[entry.key];
             }
         }
         before = all;
-        kind = which;
-    }
-    function show(which: string) {
-        setKind(which);
         anchor = null;
         oldest = Infinity;
         flick.room = 0;
@@ -720,14 +817,18 @@ FocusScope {
         rebuild();
         flick.contentY = 0;
     }
-    function fresh(count: int): string {
-        return t("%1 new", count === 1 ? "%1 nuova" : "%1 nuove").arg(count);
+    function showAll() {
+        const words = sift.asked, seeking = sift.seeking;
+        sift.reset();
+        sift.asked = words;
+        sift.seeking = seeking;
+        narrow();
     }
     // a job went on: its card alone, many times a second
     function step(row) {
         const key = "r:" + row.key;
         if (key in byKey) {
-            byKey = Object.assign({}, byKey, { [key]: Object.assign(showRow(row, null), { key: key }) });
+            byKey = Object.assign({}, byKey, { [key]: Object.assign({}, byKey[key], showRow(row, null)) });
         }
     }
 
@@ -749,13 +850,19 @@ FocusScope {
         for (let i = 0; i < nowItems.count; ++i) {
             list.push(nowItems.itemAt(i));
         }
+        for (let i = 0; sift.seeking && i < slimItems.count; ++i) {
+            list.push(slimItems.itemAt(i));
+        }
+        for (let i = 0; i < pinItems.count; ++i) {
+            list.push(pinItems.itemAt(i)?.button);
+        }
         for (let i = 0; i < pastItems.count; ++i) {
             list.push(pastItems.itemAt(i)?.button);
         }
         if (further.visible) {
             list.push(further);
         }
-        return list.filter(Boolean);
+        return list.filter(item => item?.visible);
     }
     function go(by: int): bool {
         const list = stops(), at = list.findIndex(item => holds(item));
@@ -767,8 +874,17 @@ FocusScope {
     function enter(keyed: bool) {
         ((keyed ? stops()[0] : null) ?? rest).forceActiveFocus(keyed ? Qt.TabFocusReason : Qt.OtherFocusReason);
     }
+    // the entry of a key has the keyboard again, after a menu
+    function focusOn(key: string, how: int) {
+        (stops().find(item => key && (item.key ?? item.entry?.key) === key) ?? rest).forceActiveFocus(how);
+    }
+    // he goes about with the keyboard: what he is at shows its commands
+    property bool byKeys: false
     // what has the keyboard is always in sight
     onFocusedChanged: {
+        if (focused && focused.visualFocus !== undefined) {
+            byKeys = focused.visualFocus;
+        }
         if (shown && focused && holds(inside)) {
             // (clear of the edges, where the list fades out)
             const top = focused.mapToItem(inside, 0, 0).y - NgLook.px(24), foot = top + focused.height + NgLook.px(58);
@@ -780,6 +896,10 @@ FocusScope {
         }
     }
     onKeepingChanged: {
+        if (keeping) {
+            sift.seeking = false;
+            sift.asked = "";
+        }
         flick.contentY = 0;
         if (shown) {
             // (what had the keyboard is hidden now)
@@ -797,6 +917,10 @@ FocusScope {
             takeAway(entry);
         } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) {
             menuFor(entry, item);
+        } else if (event.key === Qt.Key_C && !(event.modifiers & ~Qt.ShiftModifier) || event.matches(StandardKey.Copy)) {
+            copyText(entry);
+        } else if (event.key === Qt.Key_P && !event.modifiers && canKeep(entry) && !entry.open) {
+            pin(entry, !entry.pinned);
         } else {
             return;
         }
@@ -824,6 +948,10 @@ FocusScope {
         case "page":
             NgHistory.openPage(what.page, what.other);
             break;
+        case "code":
+            NgHistory.copy(what.code, true);
+            toast.say(t("Code copied", "Codice copiato"), "sign-copy", null, null);
+            break;
         case "invoke":
             rows.invoke(entry.rows[entry.rows.length - 1], what.name);
             break;
@@ -850,101 +978,229 @@ FocusScope {
         if (at >= 0) {
             ((list[at + 1]?.entry ? list[at + 1] : list[at - 1]) ?? rest).forceActiveFocus(Qt.TabFocusReason);
         }
-        for (const row of entry.rows.slice()) {
-            rows.close(row);
-        }
-        if (entry.id) {
-            NgHistory.dismiss(entry.id);
-        }
+        away([entry], entry.watch && entry.live ? t("Ignored until it is solved", "Ignorata finché non si risolve") : t("Notification removed", "Notifica tolta"));
     }
-    function menuFor(entry, item: Item) {
-        menu.entry = entry;
-        menu.visualParent = item;
-        menu.openRelative();
+    // They go from the list now, and from Plasma and the disk when he can no longer think again
+    function away(entries, words: string) {
+        toast.finish();
+        rows.remove(entries.map(entry => ({ id: entry.id || entry.past?.id || "", rows: entry.rows })));
+        toast.say(words, "sign-clear", () => {
+            // (from the top he sees them come back)
+            const top = flick.contentY <= NgLook.px(8);
+            rows.undo();
+            if (top) {
+                rebuild();
+                anchor = null;
+                flick.contentY = 0;
+            }
+        }, () => rows.commit());
+        rebuild();
     }
-
-    PlasmaExtras.Menu {
-        id: menu
-        property var entry: page.nothing
-        placement: PlasmaExtras.Menu.BottomPosedRightAlignedPopup
-        PlasmaExtras.MenuItem {
-            text: menu.entry.open && !(menu.entry.rows ?? []).some(row => row.isPressing) ? page.t("Ignore until it is solved", "Ignora finché non si risolve") : page.t("Remove from the list", "Togli dall’elenco")
-            icon: "edit-delete-remove"
-            visible: !(menu.entry.rows ?? []).some(row => row.isRunning)
-            onClicked: page.takeAway(menu.entry)
-        }
-        PlasmaExtras.MenuItem {
-            text: page.t("What is kept…", "Che cosa resta…")
-            icon: "view-history"
-            onClicked: page.keeping = true
-        }
-        PlasmaExtras.MenuItem {
-            text: page.t("Notification settings…", "Impostazioni delle notifiche…")
-            icon: "configure"
-            onClicked: NgHistory.openPage("kcm_ngnotifications", "kcm_notifications")
-        }
+    function menuFor(entry, item: Item, at) {
+        openMenu("entry", entry, item, at);
     }
 
-    // Over the list: the mark of what he is reading, and the kinds
-    RowLayout {
+    // --- the commands of an entry (see NgMenu, which calls them)
+
+    readonly property alias menuFrom: menu.from
+    readonly property alias menuOpen: menu.shown
+    readonly property alias menuWhat: menu.what
+    readonly property string menuKey: menu.shown ? menu.entry.key ?? "" : ""
+    // @p at: where the pointer is, in @p item
+    function openMenu(what: string, entry, item: Item, at) {
+        const row = what === "later" ? pastItem(entry.key) : null;
+        if (item && at) {
+            // (a line of the list is not covered by its own menu)
+            const p = item.mapToItem(menu, at.x, item.height < NgLook.px(56) ? item.height + NgLook.px(2) : at.y);
+            menu.open(what, entry, item, p, null);
+        } else {
+            menu.open(what, entry, item, undefined, row);
+        }
+    }
+    function pastItem(key: string): Item {
+        return stops().find(item => item.key === key || item.entry?.key === key) ?? null;
+    }
+    // it can be pinned and put off: the history knows it, and it is not going on
+    function canKeep(entry): bool {
+        return NgHistory.there && !!entry.ref && canRemove(entry);
+    }
+    function canRemove(entry): bool {
+        return !(entry.rows ?? []).some(row => row.isRunning);
+    }
+    // its words as they came, if they are there
+    function textOf(entry): string {
+        return [entry.told?.title || (entry.watch ? entry.title : ""), entry.told?.text || (entry.watch ? entry.sub : "")].filter(Boolean).join("\n");
+    }
+    function copyText(entry) {
+        const text = textOf(entry);
+        if (text) {
+            NgHistory.copy(text, NgHistory.codeIn(entry.told.title, entry.told.text).length > 0);
+            toast.say(t("Text copied", "Testo copiato"), "sign-copy", null, null);
+        }
+    }
+    // the words of one that lives, for the disk: only if he agreed (the service looks at that too)
+    function wordsOf(entry): var {
+        const row = entry.rows[entry.rows.length - 1];
+        return row && !row.returned ? { title: row.summary, text: row.plain, urls: row.files.map(url => url.toString()) } : {};
+    }
+    function fold(entry) {
+        const all = Object.assign({}, chosen);
+        delete all[entry.key];
+        chosen = all;
+    }
+    function whenAsked(entry, then) {
+        if (!NgHistory.asksFirst({ private: entry.secret, group: entry.group })) {
+            menu.close();
+            then();
+        } else if (!menu.ask(entry, then)) {
+            openMenu("ask", entry, pastItem(entry.key) ?? rest);
+            menu.asked = then;
+        }
+    }
+    // @p until: 0, it is where it was
+    function putOff(entry, until: real) {
+        const was = entry.until, words = wordsOf(entry);
+        const act = () => {
+            doing = "later";
+            fold(entry);
+            const day = NgHistory.shortDay(until), clock = NgHistory.clock(until), name = entry.title.length > 20 ? entry.title.slice(0, 19).trim() + "…" : entry.title;
+            NgHistory.putOff(entry.ref, until, words);
+            toast.say(!until ? t("Back in its place", "Rimessa al suo posto") : new Date(until).toDateString() === new Date().toDateString() ? t("%1 comes back at %2", "%1 torna alle %2").arg(name).arg(clock)
+                : t("%1 comes back %2 at %3", "%1 torna %2 alle %3").arg(name).arg(day).arg(clock), "sign-later", () => NgHistory.putOff(entry.ref, was, words), null);
+        };
+        if (until) {
+            whenAsked(entry, act);
+        } else {
+            act();
+        }
+    }
+    function pin(entry, on: bool) {
+        const words = wordsOf(entry);
+        if (on) {
+            whenAsked(entry, () => {
+                doing = "pin";
+                fold(entry);
+                NgHistory.pin(entry.ref, true, words);
+                toast.say(t("Pinned to the top", "Fissata in alto"), "sign-pin", () => NgHistory.pin(entry.ref, false), null);
+            });
+            return;
+        }
+        // (its text may be on the disk only as long as it is pinned: it goes when he can no longer think again)
+        menu.close();
+        toast.finish();
+        const letIn = () => {
+            const all = Object.assign({}, loose);
+            delete all[entry.ref];
+            loose = all;
+            rebuild();
+        };
+        loose = Object.assign({}, loose, { [entry.ref]: true });
+        toast.say(t("No longer pinned", "Non è più fissata"), "sign-pin", letIn, () => NgHistory.pin(entry.ref, false));
+        rebuild();
+    }
+    function silence(entry) {
+        const until = Date.now() + 3600000;
+        NgHistory.silence(entry.program, entry.programName, until);
+        toast.say(t("%1 is silent until %2", "%1 in silenzio fino alle %2").arg(entry.programName).arg(NgHistory.clock(until)), "sign-mute", () => NgHistory.unsilence(entry.program), null);
+    }
+    // @p kind: only this event of it, or ""
+    function move(entry, kind: string, category: string) {
+        const was = NgHistory.corrections[entry.program + (kind ? "|" + kind : "")] ?? "";
+        NgHistory.setCategory(entry.program, kind, category);
+        toast.say(category ? t("%1 goes to %2", "%1 va in %2").arg(entry.programName).arg(kindName(category)) : t("%1 is where it was", "%1 è dov’era").arg(entry.programName),
+            category ? "kind-" + category : "sign-move", () => NgHistory.setCategory(entry.program, kind, was), null);
+    }
+    function undo() {
+        if (toast.back) {
+            toast.undo();
+        }
+    }
+    // the history could not do it
+    property string doing
+    Connections {
+        target: NgHistory
+        enabled: page.shown
+        function onRefused(ref, why) {
+            toast.say(why === "full" ? (page.doing === "pin" ? page.t("At most 20 can be pinned", "Se ne possono fissare al massimo 20") : page.t("At most 50 can be put off", "Se ne possono rimandare al massimo 50"))
+                : why === "past" ? page.t("That moment is over", "Quel momento è già passato") : page.t("This notification is no longer there", "Questa notifica non c’è più"), "sign-clear", null, null);
+        }
+    }
+
+    // --- to a day, and the search
+
+    function capital(text: string): string {
+        return text.slice(0, 1).toUpperCase() + text.slice(1);
+    }
+    property string goal
+    // the way to a far day takes a moment, a piece at a time: he is told
+    property bool going: false
+    function goTo(day: string) {
+        goal = day;
+        reach.turns = 0;
+        reach.restart();
+    }
+    // (a day far away: its entries are made a few at a time, or the panel would stand still)
+    Timer {
+        id: reach
+        property int turns: 0
+        interval: 1
+        onTriggered: {
+            const day = page.days.find(one => one.day === page.goal), first = page.days[0];
+            page.going = false;
+            if (!day || !page.shown) {
+                return;
+            }
+            const wanted = Math.min(page.pastCount, day.index + page.pageful);
+            if (pastList.count - page.laterCount < wanted && ++turns < 60) {
+                page.going = true;
+                page.anchor = null;
+                page.most = Math.min(wanted, pastList.count - page.laterCount + 40);
+                page.rebuild();
+                restart();
+                return;
+            }
+            const item = page.pastItem(day.key)?.parent;
+            if (item) {
+                page.anchor = null;
+                flick.room = 0;
+                column.forceLayout();
+                timeline.forceLayout();
+                flick.contentY = day === first ? 0 : Math.max(0, Math.min(timeline.y + item.y - NgLook.px(4), flick.contentHeight - flick.height));
+                if (page.byKeys) {
+                    item.button.forceActiveFocus(Qt.TabFocusReason);
+                }
+            }
+        }
+    }
+    function seek() {
+        keeping = false;
+        sift.seeking = true;
+        rebuild();
+    }
+    function endSeek() {
+        sift.seeking = false;
+        sift.asked = "";
+        narrow();
+        enter(false);
+    }
+    function lookFor(words: string) {
+        if (words !== sift.asked) {
+            sift.asked = words;
+            narrow();
+        }
+    }
+
+    // Over the list: the categories; then the mark of what he is reading, and the other filters
+    NgStrip {
         id: strip
+        page: page
         visible: !page.keeping && !page.empty
         anchors {
             left: parent.left
             right: parent.right
             top: parent.top
-            leftMargin: NgLook.px(18)
+            leftMargin: NgLook.px(12)
             rightMargin: NgLook.px(12)
-        }
-        height: NgLook.px(30)
-        spacing: NgLook.px(8)
-        NgLabel {
-            id: mark
-            Layout.fillWidth: true
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            text: page.reading
-            font.weight: Font.DemiBold
-            Accessible.role: Accessible.Heading
-            Accessible.name: text
-        }
-        // What came above what he is reading does not move it: it is said here
-        NgButton {
-            id: up
-            visible: page.above > 0
-            implicitHeight: NgLook.px(26)
-            symbol: "go-up-symbolic"
-            strong: true
-            // (the number alone where a long day would be cut)
-            readonly property string full: page.fresh(page.above)
-            text: Math.ceil(mark.implicitWidth) + Math.ceil(upWords.advanceWidth) + 2 + around + (kinder.visible ? kinder.implicitWidth + strip.spacing : 0) + 2 * strip.spacing > strip.width ? String(page.above) : full
-            Accessible.name: full
-            hint: text === full ? "" : full
-            TextMetrics {
-                id: upWords
-                font.family: NgLook.family
-                font.pixelSize: NgLook.px(12.5)
-                font.weight: Font.DemiBold
-                text: up.full
-            }
-            onClicked: {
-                page.anchor = null;
-                slide.to = 0;
-                slide.restart();
-            }
-        }
-        NgLabel {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 0
-            small: true
-            text: page.above > 0 ? "" : page.kind ? page.onlyThese : page.readingNow || flick.contentY < 1 ? page.note : ""
-        }
-        NgKinds {
-            id: kinder
-            visible: page.kinds.length > 1
-            there: page.kinds
-            kind: page.kind
-            news: page.news
-            onChosen: kind => page.show(kind)
         }
     }
 
@@ -958,7 +1214,7 @@ FocusScope {
             bottom: foot.top
             leftMargin: NgLook.px(12)
             rightMargin: NgLook.px(12)
-            bottomMargin: NgLook.px(8)
+            bottomMargin: NgLook.px(8) + (toast.shown ? toast.height + NgLook.px(6) : 0)
         }
         contentWidth: width
         property real room: 0
@@ -1055,15 +1311,48 @@ FocusScope {
                         maximumLineCount: 3
                     }
                 }
+                // (while he looks for something, in one line)
+                Repeater {
+                    id: slimItems
+                    model: page.sift.seeking ? nowList : null
+                    delegate: NgSlim {
+                        required property string key
+                        width: column.width
+                        entry: inside.host.byKey[key] ?? inside.host.nothing
+                        onClicked: inside.host.endSeek()
+                    }
+                }
                 Repeater {
                     id: nowItems
                     model: nowList
                     delegate: NgCard {
                         required property string key
+                        visible: !inside.host.sift.seeking
                         readonly property bool typing: replying
                         readonly property bool held: over || typing || activeFocus
                         width: column.width
                         page: inside.host
+                        entry: inside.host.byKey[key] ?? inside.host.nothing
+                    }
+                }
+                Repeater {
+                    model: page.muted.length
+                    delegate: NgHushed {
+                        required property int index
+                        width: column.width
+                        silence: inside.host.muted[index] ?? ({ name: "", until: 0 })
+                        onEnded: NgHistory.unsilence(silence.program)
+                    }
+                }
+                Repeater {
+                    id: pinItems
+                    model: pinList
+                    delegate: NgEntry {
+                        required property string key
+                        width: column.width
+                        page: inside.host
+                        fixed: true
+                        opened: inside.host.isWide(key)
                         entry: inside.host.byKey[key] ?? inside.host.nothing
                     }
                 }
@@ -1085,7 +1374,7 @@ FocusScope {
                     }
                     NgButton {
                         id: further
-                        readonly property int unshown: page.pastCount - pastList.count
+                        readonly property int unshown: page.pastCount + page.laterCount - pastList.count
                         x: page.railEnd
                         visible: unshown > 0 || page.most > page.pageful
                         bare: true
@@ -1095,6 +1384,45 @@ FocusScope {
                             page.most = unshown > 0 ? page.most + 30 : Qt.binding(() => page.pageful);
                             page.rebuild();
                         }
+                    }
+                }
+                // What is not here, and why
+                Flow {
+                    id: remains
+                    x: found ? page.railEnd + NgLook.px(12) : NgLook.px(6)
+                    width: parent.width - x - NgLook.px(6)
+                    visible: page.sift.active
+                    topPadding: NgLook.px(6)
+                    spacing: NgLook.px(4)
+                    readonly property bool found: pastList.count + pinList.count > 0
+                    NgLabel {
+                        height: NgLook.px(26)
+                        width: Math.min(implicitWidth, remains.width)
+                        small: true
+                        text: remains.found ? page.t("%1 hidden by the filter", page.unshown === 1 ? "%1 nascosta dal filtro" : "%1 nascoste dal filtro").arg(page.unshown)
+                            : page.sift.words && !page.sift.narrowed ? page.t("Nothing was found.", "Non ho trovato niente.") : page.t("No notification with these filters.", "Nessuna notifica con questi filtri.")
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        visible: !(remains.found && page.sift.words && !page.sift.narrowed) && (!remains.found || page.unshown > 0)
+                    }
+                    NgButton {
+                        visible: page.sift.narrowed && page.unshown > 0
+                        bare: true
+                        implicitHeight: NgLook.px(26)
+                        text: page.t("Show all", "Mostra tutte")
+                        onClicked: page.showAll()
+                    }
+                    // (honest about what cannot be found)
+                    NgLabel {
+                        width: remains.width
+                        topPadding: NgLook.px(2)
+                        visible: page.sift.words.length > 0 && !NgHistory.rules.keepText
+                        small: true
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 4
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        text: page.t("The text of chats and mail can be searched only until Plasma starts again, or if you pinned or put them off with their text.", "Il testo di chat e posta si cerca solo finché Plasma non riparte, o se le hai fissate o rimandate con il testo.")
                     }
                 }
             }
@@ -1123,6 +1451,50 @@ FocusScope {
             GradientStop { position: edges.part(flick.fadeTop); color: "black" }
             GradientStop { position: 1 - edges.part(flick.fadeFoot); color: "black" }
             GradientStop { position: 1; color: Qt.alpha("black", 1 - flick.fadeBelow) }
+        }
+    }
+
+    // What came above what he is reading does not move it: it is said here
+    Rectangle {
+        id: up
+        readonly property bool wanted: page.above > 0 && !page.keeping
+        visible: wanted
+        anchors.horizontalCenter: flick.horizontalCenter
+        y: flick.y + NgLook.px(6)
+        width: upButton.implicitWidth
+        height: upButton.implicitHeight
+        radius: height / 2
+        gradient: Gradient {
+            GradientStop {
+                position: 0
+                color: NgLook.popFirst
+            }
+            GradientStop {
+                position: 1
+                color: NgLook.popSecond
+            }
+        }
+        NgButton {
+            id: upButton
+            symbol: "go-up-symbolic"
+            text: page.t("%1 just came", page.above === 1 ? "%1 appena arrivata" : "%1 appena arrivate").arg(page.above)
+            onClicked: {
+                page.anchor = null;
+                slide.to = 0;
+                slide.restart();
+            }
+        }
+    }
+
+    NgToast {
+        id: toast
+        anchors {
+            left: parent.left
+            right: parent.right
+            bottom: foot.top
+            leftMargin: NgLook.px(12)
+            rightMargin: NgLook.px(12)
+            bottomMargin: NgLook.px(8)
         }
     }
 
@@ -1173,5 +1545,11 @@ FocusScope {
             settings: page.settings
             silent: page.silent
         }
+    }
+
+    NgMenu {
+        id: menu
+        page: page
+        anchors.fill: parent
     }
 }

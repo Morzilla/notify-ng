@@ -35,7 +35,7 @@ T.AbstractButton {
     Keys.onEnterPressed: click()
 
     PC3.ToolTip.text: round ? text : hint
-    PC3.ToolTip.visible: PC3.ToolTip.text.length > 0 && hovered && !down
+    PC3.ToolTip.visible: PC3.ToolTip.text.length > 0 && hovered && enabled && !down
     PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
 
     background: Rectangle {
@@ -54,7 +54,7 @@ T.AbstractButton {
                 width: NgLook.px(button.round ? 16 : 14)
                 height: width
                 anchors.verticalCenter: parent.verticalCenter
-                source: button.symbol
+                source: button.symbol.startsWith("sign-") ? NgHistory.sign(button.symbol) : button.symbol
                 isMask: true
                 color: NgLook.ink
                 roundToIconSize: false

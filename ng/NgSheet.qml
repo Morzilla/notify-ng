@@ -45,8 +45,24 @@ FocusScope {
         restoreMode: Binding.RestoreNone
     }
 
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Slash || event.matches(StandardKey.Find)) {
+            seek();
+        } else if (event.matches(StandardKey.Undo)) {
+            column.undo();
+        } else {
+            return;
+        }
+        event.accepted = true;
+    }
+    function seek() {
+        column.seek();
+        search.enter();
+    }
     Keys.onEscapePressed: {
-        if (column.keeping) {
+        if (column.sift.seeking) {
+            column.endSeek();
+        } else if (column.keeping) {
             column.keeping = false;
         } else {
             closeRequested();
@@ -109,12 +125,18 @@ FocusScope {
                 rightMargin: NgLook.px(14)
                 topMargin: NgLook.px(14)
             }
-            spacing: NgLook.px(6)
+            spacing: NgLook.px(2)
+            // (its place stays, the search is there)
+            opacity: column.sift.seeking ? 0 : 1
+            enabled: !column.sift.seeking
 
             NgLabel {
                 Layout.fillWidth: true
                 text: NgHistory.t("Notifications", "Notifiche")
                 font.pixelSize: NgLook.px(18)
+                // (a longer word is a little smaller, not cut)
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: NgLook.px(14)
                 font.weight: Font.DemiBold
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
@@ -122,10 +144,19 @@ FocusScope {
             NgButton {
                 round: true
                 bare: true
+                visible: !column.empty && !column.keeping
+                symbol: "sign-search"
+                text: NgHistory.t("Search", "Cerca")
+                hint: "Ctrl+F"
+                onClicked: sheet.seek()
+            }
+            NgButton {
+                round: true
+                bare: true
                 visible: column.clearable > 0 && !column.keeping
                 symbol: "edit-clear-history-symbolic"
                 // (what still waits for him stays)
-                text: NgHistory.t("Clear what is over", "Togli quello che è finito") + (column.kind ? ", " + column.onlyThese : "")
+                text: NgHistory.t("Clear what is over", "Togli quello che è finito") + (column.sift.active ? ", " + NgHistory.t("only those you see", "solo di quelle che vedi") : "")
                 onClicked: {
                     column.clear();
                     column.enter(false);
@@ -159,6 +190,24 @@ FocusScope {
                 text: NgHistory.t("Close", "Chiudi")
                 onClicked: sheet.closeRequested()
             }
+        }
+
+        NgSearch {
+            id: search
+            visible: column.sift.seeking
+            enabled: visible
+            anchors {
+                left: head.left
+                right: head.right
+                leftMargin: -NgLook.px(6)
+                verticalCenter: head.verticalCenter
+            }
+            onVisibleChanged: if (!visible) {
+                text = "";
+            }
+            onAsked: words => column.lookFor(words)
+            onEnded: column.endSeek()
+            onDown: column.enter(true)
         }
 
         NgColumn {

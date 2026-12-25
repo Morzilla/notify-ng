@@ -35,7 +35,7 @@ Item {
     readonly property color base: around ? around.Kirigami.Theme.highlightColor : "#4f7fb0"
     readonly property real hue: Math.max(0, base.hslHue)
     readonly property real strength: base.hslSaturation < 0.08 ? 0 : Math.min(0.72, Math.max(0.5, base.hslSaturation))
-    readonly property color accent: readable(Qt.hsla(hue, Math.min(1, strength * (dark ? 2 : 1.5)), dark ? 0.86 : 0.33, 1), dark ? 0.108 : 0.6)
+    readonly property color accent: readable(Qt.hsla(hue, Math.min(1, strength * (dark ? 2 : 1.5)), dark ? 0.86 : 0.33, 1), dark ? 0.108 : 0.55)
     readonly property color first: firstOf(base)
     readonly property color second: secondOf(base)
     readonly property color amber: readable(dark ? "#f4ad6b" : "#b85f14", dark ? 0.09 : 0.72)
@@ -70,6 +70,13 @@ Item {
     readonly property color shade: dark ? Qt.rgba(0.02, 0.03, 0.12, 0.5) : Qt.rgba(0.16, 0.2, 0.43, 0.3)
     readonly property color drop: dark ? Qt.rgba(0.016, 0.027, 0.1, 0.42) : Qt.rgba(0.2, 0.24, 0.47, 0.24)
 
+    // The colour of each category: of its sign on the rail and of its button over the list. (At least 4.5:1 on the glass, as the text)
+    readonly property var kinds: dark ? ({ messages: "#7ccbff", mail: "#c4b0ff", files: "#86dcae", calendar: "#ffa6c8", jobs: "#f0cd7a", system: "#bfcbe2", web: "#7fdcd6" })
+        : ({ messages: "#0a5c9c", mail: "#6239b8", files: "#14633e", calendar: "#a3255a", jobs: "#7a4d00", system: "#44516c", web: "#0b5b62" })
+    function kindColor(id: string): color {
+        return kinds[id] ?? kinds.system;
+    }
+
     // The way round the circle of the colours: from a blue accent to the violets, from an orange one to the reds. The
     // other way there would be greens and mustards
     function turnOf(hue: real): int {
@@ -91,6 +98,13 @@ Item {
 
     function px(n: real): int {
         return Math.round(n * zoom);
+    }
+
+    // {name: value} of [[name, value]...]
+    function dict(pairs): var {
+        const all = {};
+        pairs.forEach(pair => all[pair[0]] = pair[1]);
+        return all;
     }
 
     function mix(a: color, b: color, part: real): color {

@@ -114,6 +114,9 @@ public:
     Q_INVOKABLE void showInFolder(const QUrl &url);
     // an icon of a single grey, that can take another colour
     Q_INVOKABLE bool isPlain(const QString &icon) const;
+    // One of our own drawings (ng/*.svg, without the ending). As an address Qt would look for it in every folder of the icon theme first,
+    // some milliseconds for each icon of the list
+    Q_INVOKABLE QVariant sign(const QString &name) const;
     Q_INVOKABLE bool hasProgram(const QString &desktopEntry) const;
     Q_INVOKABLE void openProgram(const QString &desktopEntry);
     // a page of the settings: of Settings NG where it is, else @p other of KDE's
@@ -125,6 +128,8 @@ public:
     Q_INVOKABLE QString clock(double milliseconds) const;
     // "Today", "Yesterday", "Monday 21 December"
     Q_INVOKABLE QString day(double milliseconds) const;
+    // short: "today", "yesterday", "tomorrow", "Monday 28"
+    Q_INVOKABLE QString shortDay(double milliseconds) const;
     // for a screen reader: "yesterday at 16:41"
     Q_INVOKABLE QString spoken(double milliseconds) const;
     Q_INVOKABLE QString bytes(double size) const;

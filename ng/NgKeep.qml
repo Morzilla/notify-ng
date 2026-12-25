@@ -141,6 +141,14 @@ ColumnLayout {
         hint: NgHistory.t("Off, only the program and the time are written to the disk. For chats, mail, web sites and the phone.", "Se è spento, sul disco restano solo il programma e l’ora. Vale per chat, posta, siti web e telefono.")
         rule: "keepText"
     }
+    Choice {
+        // (with the text of all of them kept there is nothing to choose)
+        visible: !keep.rules.keepText
+        title: NgHistory.t("Messages you pin or put off", "Messaggi fissati o rimandati")
+        hint: NgHistory.t("With the text, you find them whole after a restart too. Login codes are never written.", "Con il testo li ritrovi interi anche dopo un riavvio. I codici di accesso non si scrivono mai.")
+        rule: "keepChosen"
+        options: [{ label: NgHistory.t("With the text", "Con il testo"), value: "yes" }, { label: NgHistory.t("Without the text", "Senza testo"), value: "no" }]
+    }
     Toggle {
         title: NgHistory.t("Keep what comes during “Do not disturb”", "Tieni quello che arriva durante “Non disturbare”")
         hint: NgHistory.t("You find it here afterwards.", "Lo trovi qui quando finisce.")

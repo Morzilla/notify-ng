@@ -33,6 +33,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 #include <KIO/ApplicationLauncherJob>
@@ -499,6 +500,19 @@ bool NgHistory::hasProgram(const QString &desktopEntry) const
     return !desktopEntry.isEmpty() && KService::serviceByDesktopName(desktopEntry);
 }
 
+QVariant NgHistory::sign(const QString &name) const
+{
+    if (name.isEmpty()) {
+        return QString();
+    }
+    static QHash<QString, QIcon> made;
+    auto it = made.find(name);
+    if (it == made.end()) {
+        it = made.insert(name, QIcon(u":/qt/qml/plasma/applet/org/morzilla/ngnotify/ng/"_s + name + u".svg"_s));
+    }
+    return *it;
+}
+
 bool NgHistory::isPlain(const QString &icon) const
 {
     static QHash<QString, bool> known;
@@ -588,6 +602,22 @@ QString NgHistory::day(double milliseconds) const
     QString day = dayOf(QDateTime::fromMSecsSinceEpoch(qint64(milliseconds)).date());
     day[0] = day.at(0).toUpper();
     return day;
+}
+
+QString NgHistory::shortDay(double milliseconds) const
+{
+    const QDate date = QDateTime::fromMSecsSinceEpoch(qint64(milliseconds)).date();
+    switch (date.daysTo(QDate::currentDate())) {
+    case 0:
+        return t(u"today"_s, u"oggi"_s);
+    case 1:
+        return t(u"yesterday"_s, u"ieri"_s);
+    case -1:
+        return t(u"tomorrow"_s, u"domani"_s);
+    default:
+        // (the days before and after: far away the month is needed too)
+        return QLocale().toString(date, std::abs(date.daysTo(QDate::currentDate())) < 25 ? u"dddd d"_s : u"ddd d MMM"_s);
+    }
 }
 
 QString NgHistory::spoken(double milliseconds) const
