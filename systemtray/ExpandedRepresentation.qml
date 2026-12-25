@@ -41,7 +41,12 @@ Item {
             bottomMargin: -dialog.bottomPadding
         }
         visible: popup.ngColumn
-        radius: 14
+        // (as the window: where it touches the panel or the screen's edge it has no border there, and its corners are square)
+        readonly property int borders: dialog.borders
+        topLeftRadius: (borders & Qt.TopEdge) && (borders & Qt.LeftEdge) ? 14 : 0
+        topRightRadius: (borders & Qt.TopEdge) && (borders & Qt.RightEdge) ? 14 : 0
+        bottomLeftRadius: (borders & Qt.BottomEdge) && (borders & Qt.LeftEdge) ? 14 : 0
+        bottomRightRadius: (borders & Qt.BottomEdge) && (borders & Qt.RightEdge) ? 14 : 0
         color: systemTrayState.activeApplet?.fullRepresentationItem?.ngVeil ?? "transparent"
     }
 
