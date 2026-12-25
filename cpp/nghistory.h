@@ -57,6 +57,8 @@ public:
     Q_INVOKABLE bool exists(const QUrl &url);
     Q_INVOKABLE bool isPicture(const QUrl &url) const;
     Q_INVOKABLE void showInFolder(const QUrl &url);
+    // an icon of a single grey, that can take another colour
+    Q_INVOKABLE bool isPlain(const QString &icon) const;
     Q_INVOKABLE bool hasProgram(const QString &desktopEntry) const;
     Q_INVOKABLE void openProgram(const QString &desktopEntry);
     // a page of the settings: of Settings NG where it is, else @p other of KDE's

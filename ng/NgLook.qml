@@ -24,6 +24,8 @@ Item {
     readonly property color ground: around ? around.Kirigami.Theme.backgroundColor : "#27292d"
     readonly property bool dark: light(text) > light(ground)
     readonly property string family: letters.family
+    // the scale of the screen the column is on
+    property real ratio: 1
 
     // The mock-up is drawn for a text of 10 points; with larger letters everything grows with them
     readonly property font letters: around ? around.Kirigami.Theme.defaultFont : Qt.application.font

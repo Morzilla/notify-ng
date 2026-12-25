@@ -43,6 +43,34 @@ QtObject {
         pressing = wait;
     }
 
+    // The column shows it: not what the settings keep out of the history, nor what he said to ignore
+    function holds(id: string, job: bool): bool {
+        for (let i = 0; i < count; ++i) {
+            const row = at(i);
+            if (row && row.isJob === job && row.notificationId === id) {
+                return isShown(row);
+            }
+        }
+        return false;
+    }
+    function isShown(row): bool {
+        return (row.isJob || row.summary.length > 0) && !(row.isTransient && row.notifyRcName === "libnotificationmanager")
+            && !NgHistory.entries.some(e => (e.state === "ignored" || e.state === "hushed") && (e.keys ?? []).includes(row.key));
+    }
+    // What was in the column in front of him is read, also when "do not disturb" ends
+    function see() {
+        for (let i = 0; i < count; ++i) {
+            const row = at(i);
+            if (row && !row.isJob && !row.isRead && isShown(row)) {
+                row.model.read = true;
+                // (it came without a popup, and must not have one now. A critical one waits on)
+                if (row.wasAddedDuringInhibition && !row.isPressing && row.model.urgency !== NotificationManager.Notifications.CriticalUrgency) {
+                    row.model.expired = true;
+                }
+            }
+        }
+    }
+
     function at(index: int): QtObject {
         return rows.objectAt(index);
     }
@@ -135,8 +163,14 @@ QtObject {
 
     property Instantiator rows: Instantiator {
         model: root.model
-        onObjectAdded: root.changed()
-        onObjectRemoved: root.changed()
+        onObjectAdded: {
+            root.changed();
+            Qt.callLater(Globals.settle);
+        }
+        onObjectRemoved: {
+            root.changed();
+            Qt.callLater(Globals.settle);
+        }
         delegate: QtObject {
             id: row
 

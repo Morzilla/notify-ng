@@ -15,6 +15,8 @@
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QIcon>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -269,6 +271,33 @@ void NgHistory::showInFolder(const QUrl &url)
 bool NgHistory::hasProgram(const QString &desktopEntry) const
 {
     return !desktopEntry.isEmpty() && KService::serviceByDesktopName(desktopEntry);
+}
+
+bool NgHistory::isPlain(const QString &icon) const
+{
+    static QHash<QString, bool> known;
+    const QString key = QIcon::themeName() + u'/' + icon;
+    if (const auto it = known.constFind(key); it != known.cend()) {
+        return *it;
+    }
+    const QImage image = QIcon::fromTheme(icon).pixmap(32).toImage().convertToFormat(QImage::Format_ARGB32);
+    int seen = 0, lightest = 0, darkest = 255;
+    bool grey = true;
+    for (int y = 0; y < image.height() && grey; ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = 0; x < image.width() && grey; ++x) {
+            const QRgb c = line[x];
+            if (qAlpha(c) > 160) {
+                const auto [low, high] = std::minmax({qRed(c), qGreen(c), qBlue(c)});
+                grey = high - low < 30;
+                lightest = std::max(lightest, high);
+                darkest = std::min(darkest, low);
+                ++seen;
+            }
+        }
+    }
+    // (of two greys one would be lost: a dark window with a light sign in it)
+    return known[key] = grey && seen > 0 && lightest - darkest < 50;
 }
 
 void NgHistory::openProgram(const QString &desktopEntry)

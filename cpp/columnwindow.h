@@ -37,6 +37,10 @@ class ColumnWindow : public PlasmaQuick::PlasmaWindow
     Q_PROPERTY(bool onLeft READ onLeft NOTIFY locationChanged)
     /** It is open (also for the moment in which its surface is made anew). */
     Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
+    /** There is a panel on a screen. (With its screen goes the panel, and the applet stays.) */
+    Q_PROPERTY(bool panelThere READ panelThere NOTIFY panelThereChanged)
+    /** The true scale. Screen.devicePixelRatio is a whole number, also at 1.5. */
+    Q_PROPERTY(qreal ratio READ ratio NOTIFY ratioChanged)
 
 public:
     ColumnWindow();
@@ -49,6 +53,8 @@ public:
     void setReserves(bool reserves);
     bool onLeft() const;
     bool shown() const;
+    bool panelThere() const;
+    qreal ratio() const;
 
     /** @p quietly: at the login, it does not take the keyboard from the window he is in. */
     Q_INVOKABLE void open(bool quietly = false);
@@ -65,6 +71,8 @@ Q_SIGNALS:
     void breadthChanged();
     void reservesChanged();
     void shownChanged();
+    void panelThereChanged();
+    void ratioChanged();
     /** Another window has the keyboard now. */
     void left();
     /** The compositor or a key of it closes it. */
@@ -78,6 +86,8 @@ private:
     void map(bool quietly);
     LayerShellQt::Window *panelLayer() const;
     int panelExtent() const;
+    bool panelHides() const;
+    void lookAtPanel();
 
     LayerShellQt::Window *m_layer;
     QPointer<QWindow> m_panel;
@@ -89,6 +99,7 @@ private:
     bool m_shown = false;
     bool m_waits = false;
     bool m_remapping = false;
+    bool m_panelThere = false;
 };
 
 } // namespace NgNotify

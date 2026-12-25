@@ -64,6 +64,11 @@ void ColumnWindow::setPanel(QWindow *panel)
         connect(panel, &QWindow::widthChanged, &m_settle, settle);
         connect(panel, &QWindow::heightChanged, &m_settle, settle);
         connect(panel, &QWindow::screenChanged, this, &ColumnWindow::remap);
+        connect(panel, &QWindow::visibleChanged, this, &ColumnWindow::lookAtPanel);
+        connect(panel, &QObject::destroyed, this, &ColumnWindow::lookAtPanel);
+        if (panel->inherits("PanelView")) {
+            connect(panel, SIGNAL(visibilityModeChanged()), &m_settle, SLOT(start()));
+        }
         if (auto *layer = panelLayer()) {
             connect(layer, &Layer::exclusionZoneChanged, &m_settle, settle);
         }
@@ -72,10 +77,14 @@ void ColumnWindow::setPanel(QWindow *panel)
             if (item->metaObject()->indexOfSignal("panelMaskChanged()") >= 0) {
                 m_panelItem = item;
                 connect(item, SIGNAL(panelMaskChanged()), &m_settle, SLOT(start()));
+                if (item->metaObject()->indexOfSignal("touchingWindowChanged()") >= 0) {
+                    connect(item, SIGNAL(touchingWindowChanged()), &m_settle, SLOT(start()));
+                }
             }
         }
     }
     Q_EMIT panelChanged();
+    lookAtPanel();
     m_settle.start();
 }
 
@@ -119,11 +128,37 @@ Layer *ColumnWindow::panelLayer() const
     return m_panel && m_panel->inherits("PanelView") ? Layer::get(m_panel) : nullptr;
 }
 
+void ColumnWindow::lookAtPanel()
+{
+    const bool there = m_panel && m_panel->isVisible();
+    if (there != m_panelThere) {
+        m_panelThere = there;
+        Q_EMIT panelThereChanged();
+    }
+}
+
+bool ColumnWindow::panelThere() const
+{
+    return m_panelThere;
+}
+
+qreal ColumnWindow::ratio() const
+{
+    return devicePixelRatio();
+}
+
+// It is away until the pointer calls it: always (1), or as long as a window is where it would be (2). See PanelView::VisibilityMode
+bool ColumnWindow::panelHides() const
+{
+    const int mode = m_panel->property("visibilityMode").toInt();
+    return mode == 1 || (mode == 2 && m_panelItem && m_panelItem->property("touchingWindow").toBool());
+}
+
 // How much of the screen the panel covers from its edge: a floating one more than it reserves
 int ColumnWindow::panelExtent() const
 {
     const bool bottom = m_location == Plasma::Types::BottomEdge;
-    if (!panelLayer() || (!bottom && m_location != Plasma::Types::TopEdge)) {
+    if (!panelLayer() || (!bottom && m_location != Plasma::Types::TopEdge) || panelHides()) {
         return 0;
     }
     const QRect whole(QPoint(0, 0), m_panel->size());
@@ -170,7 +205,21 @@ bool ColumnWindow::shown() const
 void ColumnWindow::open(bool quietly)
 {
     if (m_shown) {
-        requestActivate();
+        // (the keyboard is in another window: KWin does not take it from there on request, but gives it to a window of the layer
+        // shell that begins to accept it)
+        if (!isActive()) {
+            m_layer->setKeyboardInteractivity(Layer::KeyboardInteractivityNone);
+            connect(
+                this,
+                &QQuickWindow::frameSwapped,
+                this,
+                [this] {
+                    m_layer->setKeyboardInteractivity(Layer::KeyboardInteractivityOnDemand);
+                    requestUpdate();
+                },
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+            requestUpdate();
+        }
         return;
     }
     m_shown = true;
@@ -220,6 +269,9 @@ bool ColumnWindow::event(QEvent *event)
         event->ignore();
         Q_EMIT closeRequested();
         return true;
+    case QEvent::DevicePixelRatioChange:
+        Q_EMIT ratioChanged();
+        break;
     case QEvent::MouseButtonPress:
     case QEvent::TouchBegin:
         // (opened quietly: from the first click on it is a window like the others)

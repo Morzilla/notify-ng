@@ -34,8 +34,15 @@ FocusScope {
         column.keeping = !column.keeping;
     }
     // the keyboard comes in at the first thing there is
-    function enter() {
-        column.enter();
+    function enter(keyed: bool) {
+        column.enter(keyed);
+    }
+    Binding {
+        target: NgLook
+        property: "ratio"
+        value: sheet.frame.ratio
+        when: sheet.frame.shown
+        restoreMode: Binding.RestoreNone
     }
 
     Keys.onEscapePressed: {
@@ -121,7 +128,7 @@ FocusScope {
                 text: NgHistory.t("Clear what is over", "Togli quello che è finito")
                 onClicked: {
                     sheet.rows.clear();
-                    column.enter();
+                    column.enter(false);
                 }
             }
             NgButton {
@@ -147,8 +154,7 @@ FocusScope {
             NgButton {
                 round: true
                 bare: true
-                // (over the windows a click elsewhere is enough)
-                visible: sheet.frame.reserves
+                // (in both ways: if it came and went, the switch would move away from under the pointer)
                 symbol: "window-close-symbolic"
                 text: NgHistory.t("Close", "Chiudi")
                 onClicked: sheet.closeRequested()

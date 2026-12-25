@@ -51,7 +51,9 @@ PlasmoidItem {
         open: root.columnShown
         spoken: [root.t("Notifications", "Notifiche"), root.unreadCount > 0 ? root.t("%1 new", root.unreadCount === 1 ? "%1 nuova" : "%1 nuove").arg(root.unreadCount) : "",
             root.ngOpen ? root.t("something to look at", "qualcosa da vedere") : "", Notifications.Globals.inhibited ? root.t("do not disturb is on", "non disturbare è acceso") : ""].filter(Boolean).join(", ")
-        onToggled: root.toggleColumn()
+        title: root.toolTipMainText
+        details: root.toolTipSubText
+        onToggled: keyed => root.toggleColumn(keyed)
         // (asked for by the window of the column: where the panel is)
         readonly property var panelWindow: Window.window
         onPanelWindowChanged: column.panel = panelWindow
@@ -62,7 +64,14 @@ PlasmoidItem {
         ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
     Plasmoid.icon: root.inhibitedOrBroken ? "notifications-disabled-symbolic" : root.unreadCount > 0 ? "notification-active-symbolic" : "notification-inactive-symbolic"
     // (the shortcut of the applet)
-    Plasmoid.onActivated: toggleColumn()
+    Plasmoid.onActivated: {
+        // (open beside the windows, and the keyboard is in one of them: it comes in)
+        if (column.shown && column.reserves && !column.active) {
+            openColumn(false, true);
+        } else {
+            toggleColumn(true);
+        }
+    }
 
     toolTipMainText: root.t("Notifications", "Notifiche")
     toolTipSubText: {
@@ -129,6 +138,20 @@ PlasmoidItem {
 
     readonly property alias columnShown: column.shown
     readonly property bool columnCovered: cover.item?.covered ?? false
+    // the popups go beside it
+    readonly property int columnBreadth: columnInView ? column.breadth : 0
+    readonly property bool columnOnLeft: column.onLeft
+    readonly property bool columnInView: columnShown && !columnCovered
+    onColumnInViewChanged: if (!columnInView) {
+        ngRows.see();
+    }
+    // (for global/Globals.qml)
+    function holds(id: string, job: bool): bool {
+        return ngRows.holds(id, job);
+    }
+    function see() {
+        ngRows.see();
+    }
     onColumnShownChanged: {
         Notifications.Globals.rateColumns();
         if (!columnShown) {
@@ -143,27 +166,31 @@ PlasmoidItem {
         }
     }
 
-    function openColumn(quietly: bool) {
+    // @p keyed: with the keyboard, which then shows where it is
+    function openColumn(quietly: bool, keyed: bool) {
         if (column.shown) {
             column.open();
+            if (keyed) {
+                content.item?.enter(true);
+            }
             return;
         }
         Notifications.Globals.popupNotificationsModel.hideInhibitionSummary();
         content.asynchronous = false;
         content.active = true;
         column.open(quietly);
-        content.item?.enter();
+        content.item?.enter(keyed);
         remember(true);
     }
     function closeColumn() {
         column.dismiss();
         remember(false);
     }
-    function toggleColumn() {
+    function toggleColumn(keyed: bool) {
         if (column.shown) {
             closeColumn();
         } else {
-            openColumn(false);
+            openColumn(false, keyed);
         }
     }
     // Beside the windows it is there again at the next login. (Not told from the window itself: it goes at the logout too)
@@ -190,6 +217,9 @@ PlasmoidItem {
             root.closeColumn();
         }
         onCloseRequested: root.closeColumn()
+        onPanelThereChanged: if (!panelThere) {
+            lost.restart();
+        }
 
         // Made in a quiet moment after the login, so that the first opening is as quick as the others
         mainItem: Loader {
@@ -217,20 +247,19 @@ PlasmoidItem {
         interval: 4000
         onTriggered: content.active = true
     }
-    // (when the panel is there: the column goes beside it, not the other way round)
+    // The screen was unplugged, and the panel went with it: without its bell nobody could close the column on another screen
     Timer {
-        id: again
-        property int tries: 0
-        running: Plasmoid.configuration.open && Plasmoid.configuration.reserve && !column.shown && tries < 60
-        interval: 500
-        repeat: true
-        onTriggered: {
-            ++tries;
-            if (column.panel?.visible) {
-                tries = 60;
-                root.openColumn(true);
-            }
+        id: lost
+        interval: 300
+        onTriggered: if (!column.panelThere) {
+            column.dismiss();
         }
+    }
+    // At the login, and when the screen is there again. (When the panel is there: the column goes beside it, not the other way round)
+    Timer {
+        running: Plasmoid.configuration.open && Plasmoid.configuration.reserve && !column.shown && column.panelThere && !Plasmoid.gone
+        interval: 500
+        onTriggered: root.openColumn(true, false)
     }
     Connections {
         target: Plasmoid
@@ -255,7 +284,8 @@ PlasmoidItem {
         onTriggered: column.remap()
     }
 
-    // A window at full screen lies over the column as long as it is the active one
+    // A window at full screen lies over the column as long as it is the active one, or the active one is on another screen
+    // (Window::isActiveFullScreen in KWin)
     Loader {
         id: cover
         active: column.shown
@@ -263,14 +293,33 @@ PlasmoidItem {
             id: tasks
             property bool covered: false
             groupMode: TaskManager.TasksModel.GroupDisabled
+            readonly property TaskManager.VirtualDesktopInfo desktops: TaskManager.VirtualDesktopInfo { }
+            readonly property TaskManager.ActivityInfo activities: TaskManager.ActivityInfo { }
+            filterByVirtualDesktop: true
+            virtualDesktop: desktops.currentDesktop
+            filterByActivity: true
+            activity: activities.currentActivity
+            function here(one): bool {
+                const there = tasks.data(one, TaskManager.AbstractTasksModel.ScreenGeometry);
+                return !there || (there.x === root.Screen.virtualX && there.y === root.Screen.virtualY);
+            }
             function look() {
-                const one = tasks.activeTask;
-                const there = one.valid ? tasks.data(one, TaskManager.AbstractTasksModel.ScreenGeometry) : null;
-                covered = one.valid && !!tasks.data(one, TaskManager.AbstractTasksModel.IsFullScreen) && !column.active
-                    && (!there || (there.x === root.Screen.virtualX && there.y === root.Screen.virtualY));
+                let full = false;
+                for (let i = 0; i < tasks.count && !full && !column.active; ++i) {
+                    const one = tasks.index(i, 0);
+                    full = !!tasks.data(one, TaskManager.AbstractTasksModel.IsFullScreen) && !tasks.data(one, TaskManager.AbstractTasksModel.IsMinimized) && here(one);
+                }
+                const active = tasks.activeTask;
+                if (!full) {
+                    covered = false;
+                } else if (active.valid) {
+                    covered = !here(active) || !!tasks.data(active, TaskManager.AbstractTasksModel.IsFullScreen);
+                }
+                // (else a panel or the desktop is the active one: it stays as it was)
             }
             onActiveTaskChanged: look()
             onDataChanged: look()
+            onCountChanged: look()
             readonly property bool away: !column.active
             onAwayChanged: look()
             Component.onCompleted: look()
@@ -345,7 +394,7 @@ PlasmoidItem {
             text: root.t("What is kept…", "Che cosa resta…")
             icon.name: "view-history"
             onTriggered: {
-                root.openColumn(false);
+                root.openColumn(false, false);
                 content.item?.keep();
             }
         },
@@ -375,7 +424,7 @@ PlasmoidItem {
     component Asked: Connections {
         function onShowNotificationsRequested(): void {
             if (root === Notifications.Globals.plasmoidItem) {
-                root.openColumn(false);
+                root.openColumn(false, false);
             }
         }
     }

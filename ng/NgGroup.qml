@@ -21,12 +21,16 @@ Column {
     required property string title
     property string note
     property string brief
+    property string others
     property bool opened: false
     // what the closed card shows at its end: [{symbol, value, unit, wrong}] and pictures
     property var figures: []
     property var pictures: []
     property var last: null
-    property int pastShown: page.pastBase
+    // (more where there is room, see NgColumn.fill)
+    property int extra: 0
+    readonly property int base: page.pastBase + extra
+    property int pastShown: base
     property int pastCount: 0
 
     visible: cards.count + lines.count > 0
@@ -70,6 +74,9 @@ Column {
                 list.push(items.itemAt(i));
             }
         }
+        if (opened && rest.visible) {
+            list.push(rest);
+        }
         return list.filter(Boolean);
     }
 
@@ -87,7 +94,7 @@ Column {
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
         text: group.title
-        Accessible.name: [group.title, group.note || (group.opened ? "" : group.brief)].filter(Boolean).join(", ")
+        Accessible.name: [group.title, group.note || (group.opened ? "" : [group.brief, group.others].filter(Boolean).join(", "))].filter(Boolean).join(", ")
         Accessible.description: group.opened ? NgHistory.t("Open", "Aperto") : NgHistory.t("Closed", "Chiuso")
         onClicked: group.page.toggle(group)
         Keys.onReturnPressed: click()
@@ -121,11 +128,22 @@ Column {
                         font.weight: Font.DemiBold
                         font.pixelSize: NgLook.px(14)
                     }
-                    NgLabel {
-                        Layout.fillWidth: true
-                        visible: !group.opened && text.length > 0
-                        small: true
-                        text: group.last ? [group.last.title, group.last.sub].filter(Boolean).join(": ") : group.note || group.brief
+                    RowLayout {
+                        visible: !group.opened && said.text.length > 0
+                        spacing: NgLook.px(5)
+                        NgLabel {
+                            id: said
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Math.ceil(implicitWidth)
+                            small: true
+                            text: group.last ? [group.last.title, group.last.sub].filter(Boolean).join(": ") : group.note || group.brief
+                        }
+                        // (it is not cut with a long title)
+                        NgLabel {
+                            visible: !group.last && !group.note && text.length > 0
+                            small: true
+                            text: group.others
+                        }
                     }
                 }
                 NgLabel {
@@ -216,11 +234,12 @@ Column {
             }
         }
         NgButton {
-            visible: group.pastCount > lines.count || group.pastShown > group.page.pastBase
+            id: rest
+            visible: group.pastCount > lines.count || group.pastShown > group.base
             bare: true
             text: group.pastCount > lines.count ? NgHistory.t("%1 more", group.pastCount - lines.count === 1 ? "Un’altra" : "Altre %1").replace("%1", group.pastCount - lines.count) : NgHistory.t("Show fewer", "Mostra meno")
             onClicked: {
-                group.pastShown = group.pastCount > lines.count ? group.pastShown + 20 : Qt.binding(() => group.page.pastBase);
+                group.pastShown = group.pastCount > lines.count ? group.pastShown + 20 : Qt.binding(() => group.base);
                 group.page.rebuild();
             }
         }

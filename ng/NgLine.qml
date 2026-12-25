@@ -73,7 +73,8 @@ T.AbstractButton {
                     height: width
                     fallback: "preferences-desktop-notification-symbolic"
                     source: line.entry.solved ? "checkmark-symbolic" : line.entry.wrong ? "dialog-error-symbolic" : line.entry.symbol || line.entry.icon || "preferences-desktop-notification-symbolic"
-                    isMask: !!line.entry.solved || !!line.entry.wrong || !!line.entry.symbol
+                    // (a grey icon of a theme can be too near to the glass)
+                    isMask: !!line.entry.solved || !!line.entry.wrong || !!line.entry.symbol || NgHistory.isPlain(String(source))
                     color: line.entry.wrong ? NgLook.amber : NgLook.soft
                     roundToIconSize: false
                 }
@@ -125,27 +126,39 @@ T.AbstractButton {
                     text: NgHistory.t("%1 times", "%1 volte").arg(line.entry.count ?? 1)
                 }
             }
-            NgLabel {
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: NgLook.px(2)
-                small: true
-                visible: !away.visible
-                text: line.entry.time ?? ""
-            }
-            T.AbstractButton {
-                id: away
+            // (one place for both: with the pointer on it the text does not wrap anew)
+            Item {
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: NgLook.px(1)
-                visible: line.hovered
-                implicitWidth: NgLook.px(18)
-                implicitHeight: NgLook.px(18)
-                text: NgHistory.t("Remove", "Togli")
-                Accessible.name: text
-                onClicked: line.page.takeAway(line.entry)
-                contentItem: Kirigami.Icon {
-                    source: "window-close-symbolic"
-                    isMask: true
-                    color: away.hovered ? NgLook.ink : NgLook.soft
+                implicitWidth: Math.max(time.implicitWidth, away.implicitWidth)
+                implicitHeight: Math.max(time.implicitHeight, away.implicitHeight)
+                NgLabel {
+                    id: time
+                    anchors {
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                    }
+                    small: true
+                    visible: !away.visible
+                    text: line.entry.time ?? ""
+                }
+                T.AbstractButton {
+                    id: away
+                    anchors {
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                    }
+                    visible: line.hovered
+                    implicitWidth: NgLook.px(18)
+                    implicitHeight: NgLook.px(18)
+                    text: NgHistory.t("Remove", "Togli")
+                    Accessible.name: text
+                    onClicked: line.page.takeAway(line.entry)
+                    contentItem: Kirigami.Icon {
+                        source: "window-close-symbolic"
+                        isMask: true
+                        color: away.hovered ? NgLook.ink : NgLook.soft
+                    }
                 }
             }
         }

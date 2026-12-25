@@ -9,6 +9,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.extras as PlasmaExtras
@@ -35,9 +36,13 @@ FocusScope {
     readonly property bool empty: groups.every(group => !group.visible)
     // how many memories a group shows at first: more on a high screen
     readonly property int pastBase: Math.max(4, Math.floor((height - NgLook.px(420)) / NgLook.px(60)))
-    // (with an empty list the keyboard is on the page itself)
-    Accessible.role: Accessible.Pane
-    Accessible.name: empty ? t("Notifications, nothing new", "Notifiche, niente di nuovo") : ""
+    // (with an empty list the keyboard is here. The page itself would hand it to the button that had it last, also a hidden one)
+    Item {
+        id: rest
+        anchors.fill: parent
+        Accessible.role: Accessible.Pane
+        Accessible.name: page.empty ? page.t("Notifications, nothing new", "Notifiche, niente di nuovo") : ""
+    }
     Component.onCompleted: {
         NgLook.around = page;
         rebuild();
@@ -53,7 +58,8 @@ FocusScope {
             trouble = "";
             flick.contentY = 0;
             for (const group of groups) {
-                group.pastShown = Qt.binding(() => page.pastBase);
+                group.extra = 0;
+                group.pastShown = Qt.binding(() => group.base);
             }
         }
     }
@@ -339,9 +345,9 @@ FocusScope {
             const latest = acts[0] ?? past[0] ?? null;
             group.last = group.name === "chat" ? latest : null;
             // (what a closed group says when nothing in it is new)
-            group.brief = !latest ? "" : mine.length === 1 ? latest.title
-                : mine.length === 2 ? t("%1, and one more", group === file ? "%1, e un altro" : "%1, e un’altra").arg(latest.title)
-                : t("%1, and %2 more", group === file ? "%1, e altri %2" : "%1, e altre %2").replace("%2", mine.length - 1).replace("%1", () => latest.title);
+            group.brief = latest?.title ?? "";
+            group.others = mine.length < 2 ? "" : mine.length === 2 ? t("and one more", group === file ? "e un altro" : "e un’altra")
+                : t("and %1 more", group === file ? "e altri %1" : "e altre %1").arg(mine.length - 1);
             if (group === now) {
                 const going = waiting.filter(entry => entry.rows.some(row => row.isRunning)).length, look = waiting.length - going;
                 group.note = [look > 0 ? t("%1 to look at", "%1 da vedere").arg(look) : "", going === 1 ? t("an operation in progress", "un’operazione in corso") : going > 1 ? t("%1 operations in progress", "%1 operazioni in corso").arg(going) : ""].filter(Boolean).join(", ");
@@ -393,8 +399,23 @@ FocusScope {
         next?.forceActiveFocus(Qt.TabFocusReason);
         return !!next;
     }
-    function enter() {
-        (stops()[0] ?? page).forceActiveFocus(Qt.OtherFocusReason);
+    // @p keyed: he came with the keyboard, and sees where it is
+    function enter(keyed: bool) {
+        (stops()[0] ?? rest).forceActiveFocus(keyed ? Qt.TabFocusReason : Qt.OtherFocusReason);
+    }
+    // Where there is room, a group shows more than the usual few
+    function fill() {
+        const more = Math.floor((flick.height - inside.height) / NgLook.px(34));
+        const group = shown && !keeping && more > 1 ? groups.find(group => group.visible && group.opened && group.pastCount > group.pastShown) : undefined;
+        if (group) {
+            group.extra += Math.min(more, group.pastCount - group.pastShown);
+            rebuild();
+        }
+    }
+    Timer {
+        id: filling
+        interval: 40
+        onTriggered: page.fill()
     }
     // what has the keyboard is always in sight
     onFocusedChanged: {
@@ -411,7 +432,7 @@ FocusScope {
         flick.contentY = 0;
         if (shown) {
             // (what had the keyboard is hidden now)
-            Qt.callLater(() => keeping ? keep.enter() : (stops()[0] ?? page).forceActiveFocus(Qt.OtherFocusReason));
+            Qt.callLater(() => keeping ? keep.enter() : enter(false));
         }
     }
     Keys.onPressed: event => {
@@ -531,11 +552,34 @@ FocusScope {
         Kirigami.WheelHandler {
             target: flick
         }
+        onHeightChanged: filling.restart()
+        // (always there when the list goes on: cut between two groups it looks complete)
+        T.ScrollBar.vertical: T.ScrollBar {
+            id: bar
+            parent: page
+            x: flick.x + flick.width + NgLook.px(2)
+            y: flick.y + NgLook.px(4)
+            height: flick.height - NgLook.px(8)
+            implicitWidth: NgLook.px(9)
+            minimumSize: 0.08
+            hoverEnabled: true
+            visible: size < 1
+            contentItem: Item {
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: NgLook.px(bar.hovered || bar.pressed ? 6 : 4)
+                    height: parent.height
+                    radius: width / 2
+                    color: Qt.alpha(NgLook.ink, bar.hovered || bar.pressed ? 0.6 : 0.38)
+                }
+            }
+        }
 
         Item {
             id: inside
             width: flick.width
             height: page.keeping ? keep.implicitHeight : column.implicitHeight
+            onHeightChanged: filling.restart()
 
             Column {
                 id: column
@@ -596,6 +640,8 @@ FocusScope {
                 id: keep
                 width: parent.width
                 visible: page.keeping
+                // (hidden it must not keep the keyboard)
+                enabled: page.keeping
                 onFinished: page.keeping = false
             }
         }

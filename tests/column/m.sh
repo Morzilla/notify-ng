@@ -1,6 +1,5 @@
 #!/bin/bash
 # m.sh GROUP: the matrix of the hidden tests, two sessions at a time; out/GROUP-*.png and .sum
-# (needs the hidden bench, ~/ngwork/colonna/bench: run.sh, uidrv.so, in, win.py, say.py; these files belong in that folder)
 cd /home/daniele/ngwork/colonna/bench; O=$PWD/out; Y="sh:python3 $PWD/say.py"; G="sh:python3 $PWD/kw.py geo"
 S="$Y inotify chat mail battery updates net timer shot doc job stay > /dev/null 2>&1 &"
 WM='org.kde.konsole "Finestra grande|max";org.kde.dolphin "Finestra piccola|active"'
@@ -43,7 +42,7 @@ count)
   WINS="$WM" one count "js:unreadCount;$Y crit plain;wait:500;js:unreadCount;js:ngRows.pressing;wait:8000;js:unreadCount;screen:$O/count.png@1500,1000,420,80;$Y chat;wait:900;js:unreadCount;bell;wait:500;js:unreadCount;js:closeColumn();wait:500;js:unreadCount;js:ngRows.pressing;wins:closed;$Y net;wait:1000;js:unreadCount;leave"
   wait;;
 last)
-  WINS="$WM" one click "in:move 1789 1055 click;wait:700;isopen;in:move 1789 1055 click;wait:700;isopen;in:move 1789 1055 click;wait:700;isopen;in:move 1888 30 click;wait:900;js:Plasmoid.configuration.reserve;$G by the switch;in:move 1889 30 click;wait:700;isopen;js:Plasmoid.configuration.open;$G closed by the cross;in:move 1789 1055 click;wait:700;in:move 1814 30 click;wait:700;js:Plasmoid.configuration.reserve;in:move 300 300 click;wait:600;isopen;leave"
+  WINS="$WM" one click "in:move 1789 1055 click;wait:700;isopen;in:move 1789 1055 click;wait:700;isopen;in:move 1789 1055 click;wait:700;isopen;in:move 1850 30 click;wait:900;js:Plasmoid.configuration.reserve;$G by the switch;in:move 1889 30 click;wait:700;isopen;js:Plasmoid.configuration.open;$G closed by the cross;in:move 1789 1055 click;wait:700;in:move 1814 30 click;wait:700;js:Plasmoid.configuration.reserve;isopen;in:move 1889 30 click;wait:600;isopen;in:move 1789 1055 click;wait:700;isopen;in:move 300 300 click;wait:600;isopen;leave"
   PRE2='kwriteconfig6 --file $HOME/.config/kdeglobals --group KDE --key AnimationDurationFactor 0; ' LANG_=en_US.UTF-8 WINS="$WM" one still "js:Kirigami.Units.longDuration;$Y crit chat > /dev/null 2>&1;$S;wait:5000;bell;wait:300;isopen;screen:$O/still-en.png;js:closeColumn();wait:100;isopen;leave"
   wait
   WINS="$WM" one fit "sh:python3 $PWD/ev.py @fit;wait:1500;bell;wait:700;$G open;js:setMode(true);wait:1200;$G reserve;screen:$O/fit.png;leave"

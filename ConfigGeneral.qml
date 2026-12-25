@@ -27,6 +27,12 @@ KCM.SimpleKCM {
 
     readonly property bool dark: Notifications.NgLook.light(Kirigami.Theme.textColor) > Notifications.NgLook.light(Kirigami.Theme.backgroundColor)
 
+    // (on a dark ground the highlight itself is hardly lighter than it)
+    readonly property color accent: {
+        const base = Kirigami.Theme.highlightColor;
+        return dark ? Qt.hsla(Math.max(0, base.hslHue), base.hslSaturation < 0.08 ? 0 : 0.85, 0.76, 1) : base;
+    }
+
     function t(english: string, italian: string): string {
         return Notifications.NgHistory.t(english, italian);
     }
@@ -53,9 +59,9 @@ KCM.SimpleKCM {
         Accessible.name: text
         Accessible.description: note
         background: Tray {
-            color: way.checked ? Qt.alpha(Kirigami.Theme.highlightColor, root.dark ? 0.28 : 0.18) : way.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.1) : root.dark ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : Qt.rgba(1, 1, 1, 0.5)
+            color: way.checked ? Qt.alpha(root.accent, 0.18) : way.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.1) : root.dark ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : Qt.rgba(1, 1, 1, 0.5)
             border.width: way.checked || way.visualFocus ? 2 : 1
-            border.color: way.visualFocus ? Kirigami.Theme.textColor : way.checked ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, root.dark ? 0.14 : 0.1)
+            border.color: way.visualFocus ? Kirigami.Theme.textColor : way.checked ? root.accent : Qt.alpha(Kirigami.Theme.textColor, root.dark ? 0.14 : 0.1)
         }
         contentItem: Item {
             ColumnLayout {
@@ -72,8 +78,8 @@ KCM.SimpleKCM {
                     Layout.bottomMargin: Kirigami.Units.largeSpacing
                     reserves: way.reserves
                     implicitWidth: Kirigami.Units.gridUnit * 6
-                    ink: Kirigami.Theme.textColor
-                    fill: way.checked ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                    ink: way.checked ? Kirigami.Theme.textColor : Qt.alpha(Kirigami.Theme.textColor, 0.6)
+                    fill: way.checked ? root.accent : Qt.alpha(Kirigami.Theme.textColor, 0.45)
                 }
                 QQC2.Label {
                     Layout.fillWidth: true

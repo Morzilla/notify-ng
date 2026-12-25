@@ -18,5 +18,5 @@ Text {
     textFormat: Text.PlainText
     verticalAlignment: Text.AlignVCenter
     // (without a step of the screen in between, the letters of the system are the sharper ones)
-    renderType: Screen.devicePixelRatio % 1 === 0 ? Text.NativeRendering : Text.QtRendering
+    renderType: NgLook.ratio % 1 === 0 ? Text.NativeRendering : Text.QtRendering
 }

@@ -38,8 +38,12 @@ QtObject {
         NotificationManager.Server.inhibited = inhibited;
 
         if (!inhibited) {
-            const urgency = notificationSettings.lowPriorityHistory ? NotificationManager.Notifications.LowUrgency : NotificationManager.Notifications.NormalUrgency;
-            popupNotificationsModel.showInhibitionSummary(urgency, notificationSettings.historyBlacklistedApplications, notificationSettings.historyBlacklistedServices);
+            // NG: (a window at full screen that goes ends it a moment before the column is in sight again)
+            if (columnCovered) {
+                summing.restart();
+            } else {
+                summary();
+            }
         }
 
         var pa = pulseAudio.item;
@@ -68,6 +72,21 @@ QtObject {
         notificationSettings.save();
     }
 
+    // NG: what came meanwhile, in one popup. What he has in front of him in the column needs none
+    function summary() {
+        for (const p of plasmoidItems.filter(p => p && p.columnInView)) {
+            p.see();
+        }
+        const urgency = notificationSettings.lowPriorityHistory ? NotificationManager.Notifications.LowUrgency : NotificationManager.Notifications.NormalUrgency;
+        popupNotificationsModel.showInhibitionSummary(urgency, notificationSettings.historyBlacklistedApplications, notificationSettings.historyBlacklistedServices);
+    }
+    property Timer summing: Timer {
+        interval: 400
+        onTriggered: if (!globals.inhibited) {
+            globals.summary();
+        }
+    }
+
     // Some parts of the code rely on plasmoid and since we're in a singleton here
     // this is named "plasmoid"
     property var plasmoidItem: null
@@ -83,8 +102,28 @@ QtObject {
     // then what is critical comes as a popup all the same)
     property bool columnShown: false
     property bool columnCovered: false
-    onColumnShownChanged: Qt.callLater(positionPopups)
+    onColumnShownChanged: settle()
     onColumnCoveredChanged: Qt.callLater(positionPopups)
+    // Which popups the column has: not all of them, the history can leave out what is of low priority or of an unknown sender.
+    // (A notification comes into the popups and into the column one after the other: it is looked at when both had it)
+    function settle() {
+        const open = plasmoidItems.filter(p => p && p.columnShown);
+        for (let i = 0; i < popupInstantiator.count; ++i) {
+            const popup = popupInstantiator.objectAt(i);
+            if (popup) {
+                popup.landed = open.some(p => p.holds(popup.notificationId, popup.type === NotificationManager.Notifications.JobType));
+                popup.settled = true;
+            }
+        }
+        Qt.callLater(positionPopups);
+    }
+    property Connections ignoring: Connections {
+        target: Notifications.NgHistory
+        enabled: globals.columnShown
+        function onChanged() {
+            Qt.callLater(globals.settle);
+        }
+    }
     function rateColumns() {
         const open = plasmoidItems.filter(p => p && p.columnShown);
         columnCovered = open.length > 0 && open.every(p => p.columnCovered);
@@ -213,6 +252,15 @@ QtObject {
             }
         }
 
+        // NG: beside the column
+        const breadth = plasmoidItem?.columnBreadth ?? 0;
+        if (breadth > 0) {
+            const screen = containment.screenGeometry;
+            const left = plasmoidItem.columnOnLeft ? Math.max(rect.x, screen.x + breadth) : rect.x;
+            const right = plasmoidItem.columnOnLeft ? rect.x + rect.width : Math.min(rect.x + rect.width, screen.x + screen.width - breadth);
+            rect = Qt.rect(left, rect.y, right - left, rect.height);
+        }
+
         return rect;
     }
     onScreenRectChanged: repositionTimer.start()
@@ -231,7 +279,7 @@ QtObject {
     property QtObject obstructingDialog: null
     readonly property QtObject focusDialog: plasmoid ? plasmoid.focussedPlasmaDialog : null
     onFocusDialogChanged: {
-        if (focusDialog && !(focusDialog instanceof NotificationPopup)) {
+        if (focusDialog && !(focusDialog instanceof NotificationPopup) && !(focusDialog instanceof Notifications.ColumnWindow)) {
             // keep around the last focusDialog so notifications don't jump around if there is an open but unfocused (eg pinned) Plasma dialog
             // and exclude NotificationPopups so that notifications don't jump down on close when the focusDialog becomes NotificationPopup
             obstructingDialog = focusDialog;
@@ -743,8 +791,11 @@ QtObject {
             // a job that goes on does, as it would have without the column
             readonly property bool goesOn: type === NotificationManager.Notifications.JobType && jobState !== NotificationManager.Notifications.JobStateStopped
             property bool taken: false
-            readonly property bool inSight: globals.columnShown && !globals.columnCovered && !goesOn
-            readonly property bool held: globals.columnShown ? !(globals.columnCovered && isCritical && !taken) : taken
+            // (see settle: whether it was looked at, and whether the column has it)
+            property bool settled: false
+            property bool landed: false
+            readonly property bool inSight: globals.columnShown && !globals.columnCovered && landed && !goesOn
+            readonly property bool held: globals.columnShown ? !settled || (landed && !(globals.columnCovered && isCritical && !taken)) : taken
             onInSightChanged: if (inSight) {
                 taken = true;
             }
@@ -960,6 +1011,7 @@ QtObject {
         onObjectAdded: (index, object) => {
             globals.positionPopups();
             object.visible = object.visible || !object.held;
+            Qt.callLater(globals.settle);
             globals.popupNotificationsModel.playSoundHint(globals.popupNotificationsModel.index(index, 0));
         }
         onObjectRemoved: (index, object) => {

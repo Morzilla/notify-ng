@@ -16,7 +16,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import plasma.applet.org.morzilla.ngnotify as Notifications
 
-MouseArea {
+PlasmaCore.ToolTipArea {
     id: bell
 
     property int count: 0
@@ -27,7 +27,18 @@ MouseArea {
     property bool hushed: false
     property bool open: false
     property string spoken
-    signal toggled
+    // what the tooltip says
+    property string title
+    property string details
+    // (with the keyboard)
+    signal toggled(bool keyed)
+    readonly property bool containsMouse: mouse.containsMouse
+
+    location: Plasmoid.location
+    active: !open
+    mainText: title
+    subText: details
+    textFormat: Text.PlainText
 
     readonly property bool upright: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property bool lying: Plasmoid.formFactor === PlasmaCore.Types.Horizontal
@@ -42,24 +53,28 @@ MouseArea {
     Layout.minimumHeight: upright ? room : Kirigami.Units.iconSizes.small
     Layout.maximumHeight: upright ? room : Infinity
 
-    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-    hoverEnabled: true
-    activeFocusOnTab: true
-    Accessible.role: Accessible.Button
-    Accessible.name: spoken
-    Accessible.onPressAction: toggled()
-    Keys.onPressed: event => {
-        if ([Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Select].includes(event.key)) {
-            toggled();
-            event.accepted = true;
+    MouseArea {
+        id: mouse
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        hoverEnabled: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: bell.spoken
+        Accessible.onPressAction: bell.toggled(true)
+        Keys.onPressed: event => {
+            if ([Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Select].includes(event.key)) {
+                bell.toggled(true);
+                event.accepted = true;
+            }
         }
-    }
 
-    onClicked: mouse => {
-        if (mouse.button === Qt.MiddleButton) {
-            Notifications.Globals.toggleDoNotDisturbMode();
-        } else {
-            toggled();
+        onClicked: mouse => {
+            if (mouse.button === Qt.MiddleButton) {
+                Notifications.Globals.toggleDoNotDisturbMode();
+            } else {
+                bell.toggled(false);
+            }
         }
     }
 
@@ -69,9 +84,9 @@ MouseArea {
         height: Math.min(parent.height, bell.side + 10)
         radius: height / 3
         color: Qt.alpha(bell.ink, bell.open ? 0.16 : 0.08)
-        border.width: bell.activeFocus ? 2 : 0
+        border.width: mouse.activeFocus ? 2 : 0
         border.color: bell.ink
-        visible: bell.open || bell.containsMouse || bell.activeFocus
+        visible: bell.open || bell.containsMouse || mouse.activeFocus
     }
 
     Item {
@@ -84,7 +99,7 @@ MouseArea {
             id: icon
             anchors.fill: parent
             // (inside the ring there is less room)
-            anchors.margins: ring.visible ? Math.round(bell.side * 0.18) : 0
+            anchors.margins: ring.visible ? Math.round(bell.side * 0.12) : 0
             source: bell.hushed ? "notifications-disabled-symbolic" : bell.count > 0 ? "notification-active-symbolic" : "notification-inactive-symbolic"
             active: bell.containsMouse
             roundToIconSize: false
