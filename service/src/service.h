@@ -1,0 +1,60 @@
+// SPDX-FileCopyrightText: 2026 Morzilla
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "store.h"
+#include "watchers.h"
+
+#include <QDBusContext>
+#include <QDBusVariant>
+#include <QObject>
+#include <QTimer>
+
+/**
+ * org.ng.Notify1 at /org/ng/Notify1: what was notified, and how it stands now.
+ *
+ *   List() -> s            {"entries": [...], "rules": {...}} (see store.h for an entry), the latest first
+ *   Refresh()              look again at what is followed (the list is being looked at)
+ *   Record(s)              a notification arrived or was replaced: {key, app, rc, event, appName, icon, title, text, urls, group, created, silent}
+ *   Closed(s key)          the user closed it: it is not kept
+ *   Act(s id, s action) -> s   "raise": the limit of an entry, with the administrator's password. "done", "cancelled" or "failed: why"
+ *   Dismiss(s id)          take an entry away; one still open is not told again until it went well once
+ *   Clear()                everything but what is open
+ *   SetRule(s name, v)     days, solvedHours, keepText, keepSilent
+ *   signal Changed(s)      what List() says, after a change
+ */
+class Service : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ng.Notify1")
+
+public:
+    explicit Service(QObject *parent = nullptr);
+
+public Q_SLOTS:
+    QString List();
+    void Refresh();
+    void Record(const QString &json);
+    void Closed(const QString &key);
+    QString Act(const QString &id, const QString &action);
+    void Dismiss(const QString &id);
+    void Clear();
+    void SetRule(const QString &name, const QDBusVariant &value);
+
+Q_SIGNALS:
+    void Changed(const QString &json);
+
+private:
+    bool look();
+    bool settle(const Reading &reading, qint64 now);
+    void changed();
+    void rest();
+    QString told() const;
+
+    Store m_store;
+    Rules m_rules;
+    QTimer m_poll;
+    QTimer m_idle;
+    QTimer m_tell;
+    int m_acting = 0;
+};
