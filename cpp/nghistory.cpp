@@ -4,6 +4,8 @@
 */
 
 #include "nghistory.h"
+#include "ngsort.h"
+#include "../service/src/codes.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -22,10 +24,12 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QMimeDatabase>
+#include <QMimeData>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUuid>
 
 #include <algorithm>
@@ -35,6 +39,8 @@
 #include <KIO/CommandLauncherJob>
 #include <KIO/OpenFileManagerWindowJob>
 #include <KService>
+#include <KSycoca>
+#include <KSystemClipboard>
 
 using namespace Qt::StringLiterals;
 
@@ -44,6 +50,8 @@ namespace NgNotify
 
 static const QString s_service = u"org.ng.Notify1"_s;
 static const QString s_path = u"/org/ng/Notify1"_s;
+static const QString s_server = u"/org/freedesktop/Notifications"_s;
+static const QString s_serverName = u"org.freedesktop.Notifications"_s;
 
 NgHistory::NgHistory(QObject *parent)
     : QObject(parent)
@@ -53,6 +61,26 @@ NgHistory::NgHistory(QObject *parent)
     connect(back, &QDBusServiceWatcher::serviceRegistered, this, [this] {
         tellAgain();
     });
+    // (it is what wakes up when something is to come back: it must not stay away then)
+    auto *gone = new QDBusServiceWatcher(s_service, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForUnregistration, this);
+    connect(gone, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        const bool waits = !m_silenced.isEmpty() || std::ranges::any_of(std::as_const(m_entries), [](const QVariant &entry) {
+            return entry.toMap().contains(u"until"_s);
+        });
+        if (waits) {
+            QTimer::singleShot(10000, this, &NgHistory::list);
+        }
+    });
+    connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this] {
+        m_kinds.clear();
+        sort();
+        Q_EMIT changed();
+    });
+    list();
+}
+
+void NgHistory::list()
+{
     const QDBusMessage list = QDBusMessage::createMethodCall(s_service, s_path, s_service, u"List"_s);
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(list), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
@@ -88,6 +116,12 @@ void NgHistory::dispatch(const QDBusMessage &message)
         // (a refusal is an answer too)
         const bool gone = error.type() == QDBusError::ServiceUnknown || error.type() == QDBusError::NoReply || error.name().startsWith("org.freedesktop.DBus.Error.Spawn"_L1);
         if (!watcher->isError() || !gone) {
+            if (message.member() == "Pin"_L1 || message.member() == "PutOff"_L1) {
+                const QString answer = watcher->isError() ? u"gone"_s : watcher->reply().arguments().value(0).toString();
+                if (answer != "done"_L1) {
+                    Q_EMIT refused(message.arguments().value(0).toString(), answer);
+                }
+            }
             // (it was only stuck, and answers again)
             if (!m_there) {
                 m_there = true;
@@ -119,8 +153,28 @@ void NgHistory::take(const QString &json)
     const QJsonObject said = QJsonDocument::fromJson(json.toUtf8()).object();
     m_entries = said.value("entries"_L1).toArray().toVariantList();
     m_rules = said.value("rules"_L1).toObject().toVariantMap();
+    m_silenced = said.value("silenced"_L1).toArray().toVariantList();
+    m_corrections.clear();
+    const QJsonObject corrections = said.value("categories"_L1).toObject();
+    for (auto it = corrections.begin(); it != corrections.end(); ++it) {
+        m_corrections.insert(it.key(), it.value().toString());
+    }
+    sort();
     m_there = true;
     Q_EMIT changed();
+}
+
+void NgHistory::sort()
+{
+    for (QVariant &one : m_entries) {
+        QVariantMap entry = one.toMap();
+        const bool followed = entry.contains(u"watch"_s);
+        const QString rc = entry.value(u"rc"_s).toString();
+        entry.insert(u"category"_s, categoryOf(entry));
+        entry.insert(u"program"_s, followed ? QString() : programOf(entry.value(u"app"_s).toString(), rc, entry.value(u"appName"_s).toString()));
+        entry.insert(u"kindKey"_s, followed || rc.isEmpty() ? QString() : entry.value(u"event"_s).toString());
+        one = entry;
+    }
 }
 
 QVariantList NgHistory::entries() const
@@ -185,6 +239,172 @@ void NgHistory::clear()
 void NgHistory::setRule(const QString &name, const QVariant &value)
 {
     send(u"SetRule"_s, {name, QVariant::fromValue(QDBusVariant(value))});
+}
+
+// --- what he does with one (see the top of nghistory.h)
+
+static QString json(const QVariantMap &words)
+{
+    return words.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(words)).toJson(QJsonDocument::Compact));
+}
+
+void NgHistory::pin(const QString &ref, bool on, const QVariantMap &words)
+{
+    send(u"Pin"_s, {ref, on, json(words)});
+}
+
+void NgHistory::putOff(const QString &ref, double until, const QVariantMap &words)
+{
+    send(u"PutOff"_s, {ref, qlonglong(until), json(words)});
+}
+
+bool NgHistory::asksFirst(const QVariantMap &facts) const
+{
+    const bool isPrivate = facts.value(u"private"_s).toBool() || facts.value(u"group"_s) == u"chat"_s;
+    return m_there && isPrivate && !m_rules.value(u"keepText"_s).toBool() && m_rules.value(u"keepChosen"_s) == u"ask"_s;
+}
+
+QVariantList NgHistory::moments() const
+{
+    QVariantList list;
+    const QList<NgSort::Moment> moments = NgSort::moments(QDateTime::currentDateTime());
+    for (const NgSort::Moment &moment : moments) {
+        list.append(QVariantMap{{u"id"_s, moment.id}, {u"at"_s, double(moment.at.toMSecsSinceEpoch())}});
+    }
+    return list;
+}
+
+void NgHistory::ring(const QString &id, const QString &appName, const QString &icon, const QString &title, const QString &text)
+{
+    if (m_ringing.contains(id)) {
+        return;
+    }
+    m_ringing.insert(id);
+    QDBusMessage claim = QDBusMessage::createMethodCall(s_service, s_path, s_service, u"Ring"_s);
+    claim.setArguments({id});
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(claim), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, id, appName, icon, title, text] {
+        watcher->deleteLater();
+        m_ringing.remove(id);
+        const QDBusPendingReply<bool> reply = *watcher;
+        if (!reply.isValid() || !reply.value()) {
+            return;
+        }
+        // An ordinary notification: "do not disturb" is Plasma's to respect. (Its text can have tags: what is written there is no tag)
+        QDBusMessage notify = QDBusMessage::createMethodCall(s_serverName, s_server, s_serverName, u"Notify"_s);
+        const QString name = t(u"Reminder"_s, u"Promemoria"_s) + (appName.isEmpty() ? QString() : QString(u" · "_s + appName));
+        notify.setArguments({name, 0u, icon, title, text.toHtmlEscaped(),
+                             QStringList{u"default"_s, t(u"Show"_s, u"Mostra"_s)}, QVariantMap{{u"x-ng-entry"_s, id}}, -1});
+        // (a click on it is seen where the popups are, in global/Globals.qml: it is in the same process)
+        QDBusConnection::sessionBus().asyncCall(notify);
+    });
+}
+
+void NgHistory::silence(const QString &program, const QString &name, double until)
+{
+    send(u"Silence"_s, {program, name, qlonglong(until)});
+}
+
+void NgHistory::unsilence(const QString &program)
+{
+    silence(program, QString(), 0);
+}
+
+QVariantList NgHistory::silenced() const
+{
+    return m_silenced;
+}
+
+bool NgHistory::isSilenced(const QString &program) const
+{
+    // (also when the service is not there to say that it is over)
+    const double now = double(QDateTime::currentMSecsSinceEpoch());
+    return !program.isEmpty() && std::ranges::any_of(m_silenced, [&](const QVariant &one) {
+        const QVariantMap silence = one.toMap();
+        return silence.value(u"program"_s) == program && silence.value(u"until"_s).toDouble() > now;
+    });
+}
+
+QVariantList NgHistory::categories() const
+{
+    const QMap<QString, QStringList> names{
+        {u"messages"_s, QStringList{t(u"Messages"_s, u"Messaggi"_s)}},
+        {u"mail"_s, QStringList{t(u"Mail"_s, u"Posta"_s)}},
+        {u"files"_s, QStringList{t(u"Files"_s, u"File"_s), t(u"Files and downloads"_s, u"File e scaricamenti"_s)}},
+        {u"calendar"_s, QStringList{t(u"Calendar"_s, u"Calendario"_s)}},
+        {u"jobs"_s, QStringList{t(u"Jobs and updates"_s, u"Lavori e aggiornamenti"_s)}},
+        {u"system"_s, QStringList{t(u"System"_s, u"Sistema"_s)}},
+        {u"web"_s, QStringList{t(u"Web sites"_s, u"Siti web"_s)}},
+    };
+    QVariantList list;
+    const QStringList ids = NgSort::categories();
+    for (const QString &id : ids) {
+        list.append(QVariantMap{{u"id"_s, id}, {u"name"_s, names.value(id).constFirst()}, {u"longName"_s, names.value(id).constLast()}});
+    }
+    return list;
+}
+
+QVariantMap NgHistory::corrections() const
+{
+    QVariantMap all;
+    for (auto it = m_corrections.begin(); it != m_corrections.end(); ++it) {
+        all.insert(it.key(), it.value());
+    }
+    return all;
+}
+
+void NgHistory::setCategory(const QString &program, const QString &event, const QString &category)
+{
+    send(u"SetCategory"_s, {program, event, category});
+}
+
+QString NgHistory::programOf(const QString &app, const QString &rc, const QString &appName) const
+{
+    return NgSort::programOf(app, rc, appName);
+}
+
+QString NgHistory::categoryOf(const QVariantMap &facts) const
+{
+    const auto text = [&facts](const QString &name) {
+        return facts.value(name).toString();
+    };
+    const QString app = text(u"app"_s);
+    if (!app.isEmpty() && !m_kinds.contains(app)) {
+        const KService::Ptr service = KService::serviceByDesktopName(app);
+        m_kinds.insert(app, service ? service->categories() : QStringList());
+    }
+    return NgSort::categoryOf({.app = app,
+                               .rc = text(u"rc"_s),
+                               .event = text(u"event"_s),
+                               .appName = text(u"appName"_s),
+                               .hint = text(u"hint"_s),
+                               .group = text(u"group"_s),
+                               .watch = text(u"watch"_s),
+                               .isJob = facts.value(u"isJob"_s).toBool(),
+                               .isPrivate = facts.value(u"private"_s).toBool(),
+                               .isSite = facts.value(u"site"_s).toBool(),
+                               .kinds = m_kinds.value(app)},
+                              m_corrections);
+}
+
+QString NgHistory::codeIn(const QString &title, const QString &text) const
+{
+    return Codes::first(title, text);
+}
+
+void NgHistory::copy(const QString &text, bool secret)
+{
+    auto *data = new QMimeData;
+    data->setText(text);
+    if (secret) {
+        data->setData(u"x-kde-passwordManagerHint"_s, "secret");
+    }
+    KSystemClipboard::instance()->setMimeData(data, QClipboard::Clipboard);
+}
+
+bool NgHistory::matches(const QString &asked, const QString &text) const
+{
+    return NgSort::matches(asked, text);
 }
 
 static bool isMessage(const QString &category)

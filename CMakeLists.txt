@@ -17,7 +17,7 @@ include(ECMQtDeclareLoggingCategory)
 include(FeatureSummary)
 
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core DBus Gui Qml Quick WaylandClient Widgets)
-find_package(KF6 6.30 REQUIRED COMPONENTS Auth Config CoreAddons GlobalAccel I18n JobWidgets KIO Notifications Service Svg WindowSystem)
+find_package(KF6 6.30 REQUIRED COMPONENTS Auth Config CoreAddons GlobalAccel GuiAddons I18n JobWidgets KIO Notifications Service Svg WindowSystem)
 find_package(Plasma REQUIRED)
 find_package(PlasmaQuick REQUIRED)
 find_package(LayerShellQt REQUIRED)
@@ -52,6 +52,8 @@ plasma_add_applet(org.morzilla.ngnotify
         cpp/nghistory.cpp cpp/nghistory.h
         cpp/ngjobbridge.cpp cpp/ngjobbridge.h
         cpp/ngnotifyapplet.cpp cpp/ngnotifyapplet.h
+        cpp/ngsort.cpp cpp/ngsort.h
+        service/src/codes.cpp service/src/codes.h
         cpp/notificationwindow.cpp cpp/notificationwindow.h
         cpp/roundwindow.cpp cpp/roundwindow.h
         cpp/stocknotifications.cpp cpp/stocknotifications.h
@@ -90,6 +92,7 @@ target_link_libraries(org.morzilla.ngnotify PRIVATE
     KF6::ConfigGui
     KF6::CoreAddons
     KF6::GlobalAccel
+    KF6::GuiAddons
     KF6::I18n
     KF6::JobWidgets
     KF6::KIOGui
@@ -107,5 +110,12 @@ target_link_libraries(org.morzilla.ngnotify PRIVATE
 
 # ng-notifyd: the history on the disk
 add_subdirectory(service)
+
+# what sorts the notifications and finds the codes in them, tried by itself (service/tests/run.py is for ng-notifyd)
+option(NG_TESTS "Build the unit tests" OFF)
+if(NG_TESTS)
+    enable_testing()
+    add_subdirectory(tests/unit)
+endif()
 
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
