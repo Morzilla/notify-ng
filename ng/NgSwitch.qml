@@ -14,6 +14,7 @@ T.Switch {
     implicitWidth: NgLook.px(44)
     implicitHeight: NgLook.px(26)
     hoverEnabled: true
+    opacity: enabled ? 1 : 0.5
     Accessible.name: text
     indicator: Rectangle {
         anchors.fill: parent

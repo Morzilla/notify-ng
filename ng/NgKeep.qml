@@ -13,10 +13,14 @@ import plasma.applet.org.kde.plasma.notifications
 ColumnLayout {
     id: keep
 
-    signal back
+    signal finished
 
     readonly property var rules: NgHistory.rules
     spacing: NgLook.px(16)
+
+    function enter() {
+        back.forceActiveFocus(Qt.OtherFocusReason);
+    }
 
     component Choice: ColumnLayout {
         id: choice
@@ -39,7 +43,9 @@ ColumnLayout {
             wrapMode: Text.Wrap
             maximumLineCount: 3
         }
-        Row {
+        Flow {
+            Layout.fillWidth: true
+            enabled: NgHistory.there
             spacing: NgLook.px(6)
             Repeater {
                 model: choice.options.length
@@ -71,6 +77,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: toggle.title
                 font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
             }
             NgLabel {
                 Layout.fillWidth: true
@@ -82,6 +90,7 @@ ColumnLayout {
         }
         NgSwitch {
             text: toggle.title
+            enabled: NgHistory.there
             checked: !!keep.rules[toggle.rule]
             onToggled: {
                 NgHistory.setRule(toggle.rule, checked);
@@ -93,11 +102,12 @@ ColumnLayout {
     RowLayout {
         spacing: NgLook.px(8)
         NgButton {
+            id: back
             round: true
             bare: true
             symbol: "go-previous-symbolic"
             text: NgHistory.t("Back", "Indietro")
-            onClicked: keep.back()
+            onClicked: keep.finished()
         }
         NgLabel {
             Layout.fillWidth: true
@@ -105,6 +115,14 @@ ColumnLayout {
             font.weight: Font.DemiBold
             font.pixelSize: NgLook.px(14)
         }
+    }
+    NgLabel {
+        Layout.fillWidth: true
+        visible: !NgHistory.there
+        text: NgHistory.t("The history on the disk is not running: only what arrived since the login is here.", "La cronologia su disco non è attiva: qui c’è solo quello che è arrivato da quando hai fatto l’accesso.")
+        color: NgLook.amber
+        wrapMode: Text.Wrap
+        maximumLineCount: 3
     }
     Choice {
         title: NgHistory.t("Keep the memories", "Tieni i ricordi")
@@ -120,7 +138,7 @@ ColumnLayout {
     }
     Toggle {
         title: NgHistory.t("Keep the text of messages", "Conserva il testo dei messaggi")
-        hint: NgHistory.t("Off, only the program and the time are written to the disk. For chats and mail.", "Se è spento, sul disco restano solo il programma e l’ora. Vale per chat e posta.")
+        hint: NgHistory.t("Off, only the program and the time are written to the disk. For chats, mail, web sites and the phone.", "Se è spento, sul disco restano solo il programma e l’ora. Vale per chat, posta, siti web e telefono.")
         rule: "keepText"
     }
     Toggle {

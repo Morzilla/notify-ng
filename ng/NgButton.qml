@@ -20,9 +20,12 @@ T.AbstractButton {
     property string symbol
     property string tail
     property string hint
+    // no wider than this: a longer text ends in dots
+    property real most: Infinity
+    readonly property real around: NgLook.px(bare ? 16 : 26) + (symbol.length > 0 ? NgLook.px(14) + row.spacing : 0) + (lock || tail.length > 0 ? NgLook.px(12) + row.spacing : 0)
 
     implicitHeight: NgLook.px(32)
-    implicitWidth: round ? implicitHeight : Math.ceil(row.implicitWidth) + NgLook.px(bare ? 16 : 26)
+    implicitWidth: round ? implicitHeight : Math.min(most, Math.ceil(words.implicitWidth) + around)
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     opacity: enabled ? 1 : 0.5
@@ -57,6 +60,8 @@ T.AbstractButton {
                 roundToIconSize: false
             }
             NgLabel {
+                id: words
+                width: Math.min(Math.ceil(implicitWidth), button.width - button.around)
                 visible: !button.round && text.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.text

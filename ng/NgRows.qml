@@ -17,12 +17,44 @@ QtObject {
     required property NotificationManager.Settings settings
     // anything in them is another
     signal changed
+    // only the percentage of a running job
+    signal stepped(var row)
+    // when "do not disturb" began: what came silent before is of another time
+    property real quietSince: 0
     readonly property int count: rows.count
 
     function at(index: int): QtObject {
         return rows.objectAt(index);
     }
 
+    // What is over goes, from Plasma and from the disk. What is still active stays, and is told again as the disk is empty now.
+    // Whether there was something
+    function clear(): bool {
+        const keys = {}, entries = NgHistory.entries;
+        for (const e of entries) {
+            const waits = ["open", "eased", "unknown", "ignored"].includes(e.state);
+            for (const key of e.watch ? e.keys ?? [] : []) {
+                keys[key] = waits;
+            }
+        }
+        const stay = [];
+        let any = false;
+        for (let i = count - 1; i >= 0; --i) {
+            const row = at(i);
+            if (row && (row.key in keys ? keys[row.key] : !row.isOver)) {
+                stay.push(row);
+            } else if (row) {
+                any = true;
+                close(row);
+            }
+        }
+        any = any || entries.some(e => ["past", "solved", "untilRestart"].includes(e.state) && !stay.some(row => (e.keys ?? []).includes(row.key)));
+        NgHistory.clear();
+        for (const row of stay.reverse()) {
+            row.tell();
+        }
+        return any;
+    }
     function close(row) {
         model.close(model.index(row.index, 0));
     }
@@ -62,6 +94,15 @@ QtObject {
             | (root.settings.lowPriorityHistory ? NotificationManager.Notifications.LowUrgency : 0)
     }
 
+    property Connections quietness: Connections {
+        target: Globals
+        function onInhibitedChanged() {
+            if (Globals.inhibited) {
+                root.quietSince = Date.now();
+            }
+        }
+    }
+
     property Instantiator rows: Instantiator {
         model: root.model
         onObjectAdded: root.changed()
@@ -99,10 +140,14 @@ QtObject {
             required property bool killable
             required property QtObject jobDetails
             required property bool wasAddedDuringInhibition
+            required property bool expired
             required property var hints
             readonly property bool isTransient: !!model.transient
             readonly property bool isJob: type === NotificationManager.Notifications.JobType
             readonly property bool isRunning: isJob && jobState !== NotificationManager.Notifications.JobStateStopped
+            // (as Plasma's own "clear" sees it)
+            readonly property bool isOver: isJob ? !isRunning : expired || wasAddedDuringInhibition
+            readonly property bool isHushed: wasAddedDuringInhibition && when >= root.quietSince
             // (jobs and notifications are numbered apart, both from 1)
             readonly property string key: NgHistory.session + (isJob ? ":job" : ":") + notificationId
             readonly property real when: (isNaN(updated) ? created : updated).getTime()
@@ -115,7 +160,7 @@ QtObject {
             onBodyChanged: later()
             onUpdatedChanged: later()
             onJobStateChanged: later()
-            onPercentageChanged: root.changed()
+            onPercentageChanged: root.stepped(row)
             onActionNamesChanged: root.changed()
             onUrlsChanged: later()
             Component.onCompleted: later()
@@ -131,9 +176,11 @@ QtObject {
                 }
                 NgHistory.record({
                     key: key, group: group, app: desktopEntry, rc: notifyRcName, event: String((hints ?? {})["x-kde-eventId"] ?? ""),
-                    appName: applicationName, icon: applicationIconName, title: summary || applicationName,
+                    appName: applicationName, icon: applicationIconName, title: (summary || applicationName).slice(0, 300),
                     text: isJob ? (jobError ? (jobDetails?.text ?? "") : "") : plain.slice(0, 2000),
-                    urls: files.slice(0, 20).map(url => url.toString()), created: when, silent: wasAddedDuringInhibition, failed: isJob && jobError !== 0
+                    urls: files.slice(0, 20).map(url => url.toString()), created: when, silent: wasAddedDuringInhibition, failed: isJob && jobError !== 0,
+                    private: !isJob && NgHistory.isPrivate(desktopEntry, String(model.category ?? ""), notifyRcName, originName, hasReplyAction, files.length > 0),
+                    acts: actionNames.length > 0 || hasDefaultAction
                 });
             }
         }

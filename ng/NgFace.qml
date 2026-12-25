@@ -32,6 +32,7 @@ Item {
         width: parent.width * (face.entry.face ? 1 : 0.56)
         height: width
         source: face.entry.face || face.entry.icon || "preferences-desktop-notification-symbolic"
+        fallback: "preferences-desktop-notification-symbolic"
         roundToIconSize: false
     }
 }

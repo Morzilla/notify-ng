@@ -31,7 +31,8 @@ T.AbstractButton {
         }
     }
     Keys.onReturnPressed: click()
-    Keys.onDeletePressed: page.takeAway(entry)
+    Keys.onEnterPressed: click()
+    Keys.onPressed: event => page.pressed(event, entry, line)
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: line.page.menuFor(line.entry, line)
@@ -70,9 +71,10 @@ T.AbstractButton {
                     anchors.centerIn: parent
                     width: NgLook.px(line.entry.solved ? 12 : 16)
                     height: width
-                    source: line.entry.solved ? "checkmark-symbolic" : line.entry.symbol || line.entry.icon || "preferences-desktop-notification-symbolic"
-                    isMask: !!line.entry.solved || !!line.entry.symbol
-                    color: NgLook.soft
+                    fallback: "preferences-desktop-notification-symbolic"
+                    source: line.entry.solved ? "checkmark-symbolic" : line.entry.wrong ? "dialog-error-symbolic" : line.entry.symbol || line.entry.icon || "preferences-desktop-notification-symbolic"
+                    isMask: !!line.entry.solved || !!line.entry.wrong || !!line.entry.symbol
+                    color: line.entry.wrong ? NgLook.amber : NgLook.soft
                     roundToIconSize: false
                 }
             }
@@ -94,7 +96,9 @@ T.AbstractButton {
                     wrapMode: Text.Wrap
                     maximumLineCount: 12
                 }
-                Row {
+                Flow {
+                    id: below
+                    Layout.fillWidth: true
                     visible: line.opened && (line.entry.buttons ?? []).length > 0
                     Layout.topMargin: NgLook.px(4)
                     spacing: NgLook.px(8)
@@ -102,6 +106,7 @@ T.AbstractButton {
                         model: line.opened ? (line.entry.buttons ?? []).length : 0
                         delegate: NgAction {
                             owner: line
+                            most: below.width
                         }
                     }
                 }

@@ -33,14 +33,14 @@ Item {
     readonly property color base: around ? around.Kirigami.Theme.highlightColor : "#4f7fb0"
     readonly property real hue: Math.max(0, base.hslHue)
     readonly property real strength: base.hslSaturation < 0.08 ? 0 : Math.min(0.72, Math.max(0.5, base.hslSaturation))
-    readonly property color accent: readable(Qt.hsla(hue, Math.min(1, strength * (dark ? 2 : 1.5)), dark ? 0.86 : 0.33, 1))
+    readonly property color accent: readable(Qt.hsla(hue, Math.min(1, strength * (dark ? 2 : 1.5)), dark ? 0.86 : 0.33, 1), dark ? 0.108 : 0.6)
     readonly property color first: firstOf(base)
     readonly property color second: secondOf(base)
-    readonly property color amber: dark ? "#f4ad6b" : "#b85f14"
+    readonly property color amber: readable(dark ? "#f4ad6b" : "#b85f14", dark ? 0.09 : 0.72)
 
-    // The light in the glass (see glass.h): a ground, so that the small texts can be read over a white page too, and three
-    // lights. The mock-up is drawn for a blue accent; the others are as far from the accent as there
-    readonly property color veil: dark ? near(22, 0.45, 0.13, 0.74) : near(12, 0.62, 0.93, 0.64)
+    // The light in the glass: a ground, so that the small texts can be read over a white page too (FullRepresentation gives it
+    // to the window), and three lights. The mock-up is drawn for a blue accent; the others are as far from the accent as there
+    readonly property color veil: dark ? near(22, 0.45, 0.13, 0.68) : near(12, 0.62, 0.93, 0.45)
     readonly property color sky: dark ? near(10, 1, 0.69, 0.34) : near(5, 1, 0.79, 0.42)
     readonly property color glow: dark ? near(88, 0.5, 0.62, 0.26) : near(164, 1, 0.81, 0.34)
     readonly property color dusk: dark ? near(55, 0.78, 0.67, 0.30) : near(47, 0.8, 0.82, 0.38)
@@ -107,9 +107,9 @@ Item {
         return 0.2126 * line(c.r) + 0.7152 * line(c.g) + 0.0722 * line(c.b);
     }
 
-    // At least 4.5:1 on a card on the glass, even over a white window (a black one, for the light scheme)
-    function readable(c: color): color {
-        const under = dark ? 0.108 : 0.6;
+    // At least 4.5:1 on a card on the glass, even over a white window (a black one, for the light scheme). @p under: how light
+    // the card is
+    function readable(c: color, under: real): color {
         for (let i = 0; i < 20; ++i) {
             const l = light(c);
             if ((Math.max(l, under) + 0.05) / (Math.min(l, under) + 0.05) >= 4.6) {

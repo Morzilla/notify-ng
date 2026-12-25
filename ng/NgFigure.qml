@@ -19,7 +19,7 @@ Row {
 
     spacing: NgLook.px(2)
     Accessible.role: Accessible.StaticText
-    Accessible.name: value + (unit === "%" ? "%" : " " + unit)
+    Accessible.name: value + (unit === "%" || unit === "" ? unit : " " + unit)
 
     NgLabel {
         id: number

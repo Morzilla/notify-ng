@@ -20,6 +20,7 @@ Column {
     required property string name
     required property string title
     property string note
+    property string brief
     property bool opened: false
     // what the closed card shows at its end: [{symbol, value, unit, wrong}] and pictures
     property var figures: []
@@ -62,6 +63,16 @@ Column {
         sync(lines, past.slice(0, pastShown));
     }
 
+    function stops(): var {
+        const list = [head];
+        for (const items of opened ? [cardItems, lineItems] : []) {
+            for (let i = 0; i < items.count; ++i) {
+                list.push(items.itemAt(i));
+            }
+        }
+        return list.filter(Boolean);
+    }
+
     ListModel {
         id: cards
     }
@@ -76,7 +87,7 @@ Column {
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
         text: group.title
-        Accessible.name: group.title + (group.note.length > 0 ? ", " + group.note : "")
+        Accessible.name: [group.title, group.note || (group.opened ? "" : group.brief)].filter(Boolean).join(", ")
         Accessible.description: group.opened ? NgHistory.t("Open", "Aperto") : NgHistory.t("Closed", "Chiuso")
         onClicked: group.page.toggle(group)
         Keys.onReturnPressed: click()
@@ -114,7 +125,7 @@ Column {
                         Layout.fillWidth: true
                         visible: !group.opened && text.length > 0
                         small: true
-                        text: group.last ? [group.last.title, group.last.sub].filter(Boolean).join(": ") : group.note
+                        text: group.last ? [group.last.title, group.last.sub].filter(Boolean).join(": ") : group.note || group.brief
                     }
                 }
                 NgLabel {
@@ -180,7 +191,9 @@ Column {
         visible: group.opened
         spacing: NgLook.px(8)
         Repeater {
-            model: group.opened ? cards : null
+            id: cardItems
+            // (also when closed: a reply half written stays)
+            model: cards
             delegate: NgCard {
                 required property string key
                 width: group.width
@@ -193,6 +206,7 @@ Column {
         width: parent.width
         visible: group.opened
         Repeater {
+            id: lineItems
             model: group.opened ? lines : null
             delegate: NgLine {
                 required property string key
@@ -204,7 +218,7 @@ Column {
         NgButton {
             visible: group.pastCount > lines.count || group.pastShown > 4
             bare: true
-            text: group.pastCount > lines.count ? NgHistory.t("%1 more", "Altre %1").arg(group.pastCount - lines.count) : NgHistory.t("Show fewer", "Mostra meno")
+            text: group.pastCount > lines.count ? NgHistory.t("%1 more", group.pastCount - lines.count === 1 ? "Un’altra" : "Altre %1").replace("%1", group.pastCount - lines.count) : NgHistory.t("Show fewer", "Mostra meno")
             onClicked: {
                 group.pastShown = group.pastCount > lines.count ? group.pastShown + 20 : 4;
                 group.page.rebuild();

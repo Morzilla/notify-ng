@@ -24,8 +24,7 @@ FocusScope {
 
     property var byKey: ({})
     readonly property var nothing: ({ title: "", buttons: [] })
-    // how many entries wait for him, how many can be cleared
-    property int openCount: 0
+    // how many entries can be cleared
     property int clearable: 0
     property int silent: 0
     // the groups he opened or closed himself, until the list is closed
@@ -71,18 +70,26 @@ FocusScope {
     }
     Connections {
         target: page.rows
+        // (closed, nobody sees it: it is made anew when it opens)
+        enabled: page.shown
         function onChanged() {
             if (!soon.running) {
                 soon.start();
             }
         }
+        function onStepped(row) {
+            page.step(row);
+        }
     }
     Connections {
         target: NgHistory
         function onChanged() {
-            if (!soon.running) {
+            if (page.shown && !soon.running) {
                 soon.start();
             }
+        }
+        function onFilesChanged() {
+            onChanged();
         }
         function onActed(id, result) {
             page.setBusy(id, false);
@@ -116,6 +123,12 @@ FocusScope {
         return [{ id: "open", url: there[0], label: t("Open", "Apri"), strong: true }, { id: "show", url: there[0], label: t("In its folder", "Nella cartella") }];
     }
 
+    function sinceWhen(moment: real): string {
+        const day = new Date(moment), now = new Date(), yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+        const same = other => day.toDateString() === other.toDateString();
+        return t("since %1", same(now) ? "dalle %1" : same(yesterday) ? "da %1" : [8, 11].includes(day.getDate()) ? "dall’%1" : "dal %1").arg(NgHistory.when(moment));
+    }
+
     // something ng-notifyd follows: its value now, not the words of the notification
     function showThing(e): var {
         const open = e.state === "open" || e.state === "eased" || e.state === "unknown";
@@ -138,7 +151,7 @@ FocusScope {
                 entry.buttons = [{ id: "raise", label: busy[e.id] ? t("Waiting…", "In attesa…") : t("Raise the limit", "Aumenta il limite"), strong: true, lock: true, busy: !!busy[e.id], hint: t("Asks for the administrator's password", "Chiede la password di amministratore") }];
             } else {
                 entry.title = e.state === "untilRestart" ? t("Files watched: solved until the restart", "File sorvegliati: risolto fino al riavvio") : solved ? t("Files watched: limit raised to %1", "File sorvegliati: limite portato a %1").arg(e.limit) : t("Too many programs watched files", "Troppi programmi sorvegliavano i file");
-                entry.sub = solved ? t("%1 of %2 in use, %3%.", "Ne sono in uso %1 su %2, il %3 %.").arg(e.used).arg(e.limit).arg(e.value) : t("It reached %1%.", "Era arrivato al %1 %.").arg(e.peak);
+                entry.sub = solved ? t("%1 of %2 in use (%3%).", "Ne sono in uso %1 su %2 (%3 %).").arg(e.used).arg(e.limit).arg(e.value) : t("It reached %1%.", "Era arrivato al %1 %.").arg(e.peak);
                 if (e.state === "untilRestart") {
                     entry.buttons = [{ id: "raise", label: t("Raise it for good", "Aumentalo per sempre"), lock: true, busy: !!busy[e.id] }];
                 }
@@ -153,10 +166,10 @@ FocusScope {
             if (open) {
                 entry.figure = String(e.value);
                 entry.unit = "%";
-                entry.sub = e.own ? t("Connect the charger.", "Collega l’alimentatore.") : t("since %1", Date.now() - e.begun < 43200000 ? "dalle %1" : "da %1").arg(NgHistory.when(e.begun));
+                entry.sub = e.own ? t("Connect the charger.", "Collega l’alimentatore.") : sinceWhen(e.begun);
                 entry.buttons = e.own ? [{ id: "page", page: "kcm_ngpower", other: "kcm_powerdevilprofilesconfig", label: t("Energy", "Energia") }] : [{ id: "page", page: "kcm_ngbluetooth", other: "kcm_bluetooth", label: "Bluetooth" }];
             } else {
-                entry.sub = t("It is at %1%.", "È al %1 %.").arg(e.value);
+                entry.sub = t("Battery: %1%", "Batteria: %1 %").arg(e.value);
             }
         } else if (e.watch === "disk") {
             const name = e.thing === "system" ? t("System disk", "Disco di sistema") : t("Disk", "Disco");
@@ -248,11 +261,11 @@ FocusScope {
         const urls = (e.urls ?? []).filter(url => NgHistory.exists(url));
         const entry = {
             id: e.id, group: e.group, live: false, open: false, count: e.count, at: e.updated, time: NgHistory.when(e.updated), rows: [], icon: e.icon,
-            title: e.title || (e.group === "chat" ? t("Message on %1", "Messaggio su %1").arg(e.appName || "") : e.appName || t("Notification", "Notifica")), sub: e.text ?? "", buttons: []
+            wrong: !!e.failed, title: e.title || (e.group === "chat" ? t("Message on %1", "Messaggio su %1").arg(e.appName || "") : e.appName || t("Notification", "Notifica")), sub: e.text ?? "", buttons: []
         };
         if (e.group === "file") {
-            entry.buttons = fileButtons(urls, false);
-            if ((e.urls ?? []).length > 0 && urls.length === 0) {
+            entry.buttons = e.failed ? [] : fileButtons(urls, false);
+            if (!e.failed && (e.urls ?? []).length > 0 && urls.length === 0) {
                 entry.sub = t("The file is no longer there.", "Il file non c’è più.");
             }
         } else if (e.app && NgHistory.hasProgram(e.app)) {
@@ -268,7 +281,7 @@ FocusScope {
             const row = rows.at(i);
             if (row && (row.isJob || row.summary.length > 0)) {
                 live.set(row.key, row);
-                hushed += row.wasAddedDuringInhibition ? 1 : 0;
+                hushed += row.isHushed ? 1 : 0;
             }
         }
         const all = [];
@@ -277,10 +290,11 @@ FocusScope {
             for (const row of mine) {
                 live.delete(row.key);
             }
-            if (e.state === "ignored") {
+            if (e.state === "ignored" || e.state === "hushed") {
                 continue;
             }
-            const entry = e.watch ? showThing(e) : mine.length > 0 ? showRow(mine[mine.length - 1], e) : showPast(e);
+            // (a memory is written out only when it is shown, below: there can be hundreds)
+            const entry = e.watch ? showThing(e) : mine.length > 0 ? showRow(mine[mine.length - 1], e) : { group: e.group, open: false, live: false, at: e.updated, past: e };
             entry.rows = mine;
             entry.key = e.id;
             all.push(entry);
@@ -291,35 +305,121 @@ FocusScope {
             all.push(entry);
         }
         all.sort((a, b) => (b.open - a.open) || ((b.wrong ? 1 : 0) - (a.wrong ? 1 : 0)) || b.at - a.at);
+
         const known = {};
-        for (const entry of all) {
-            known[entry.key] = entry;
-        }
+        const lists = [chat, system, file].map(group => {
+            const mine = all.filter(entry => entry.group === group.name);
+            const past = mine.filter(entry => !entry.live).sort((a, b) => b.at - a.at);
+            for (let i = 0; i < past.length && i < group.pastShown; ++i) {
+                if (past[i].past) {
+                    past[i] = Object.assign(showPast(past[i].past), { key: past[i].key });
+                }
+            }
+            const acts = mine.filter(entry => entry.live);
+            for (const entry of acts.concat(past.slice(0, group.pastShown))) {
+                known[entry.key] = entry;
+            }
+            return { group: group, mine: mine, acts: acts, past: past };
+        });
         byKey = known;
 
-        for (const group of [chat, system, file]) {
-            const mine = all.filter(entry => entry.group === group.name);
-            const acts = mine.filter(entry => entry.live), past = mine.filter(entry => !entry.live).sort((a, b) => b.at - a.at);
+        for (const { group, mine, acts, past } of lists) {
             const waiting = mine.filter(entry => entry.open);
             group.take(acts.map(entry => entry.key), past.map(entry => entry.key));
-            // what waits for him is never hidden in a closed group, unless he closes it
-            group.opened = chosen[group.name] ?? (waiting.length > 0 || acts.length > 0 || all.length <= 6);
-            group.figures = acts.filter(entry => entry.figure).slice(0, 3).map(entry => ({ symbol: entry.symbol, value: entry.figure, unit: entry.unit, wrong: entry.wrong, running: entry.running }));
+            // what waits for him is never hidden in a closed group, unless he closes it; and what is alone has nothing to make room for
+            group.opened = chosen[group.name] ?? (waiting.length > 0 || acts.length > 0 || all.length <= 6 || mine.length === all.length);
+            group.figures = figuresOf(acts);
             group.pictures = group.name === "file" ? acts.filter(entry => entry.picture).slice(0, 2).map(entry => entry.picture) : [];
-            group.last = group.name === "chat" ? acts[0] ?? past[0] ?? null : null;
+            const latest = acts[0] ?? past[0] ?? null;
+            group.last = group.name === "chat" ? latest : null;
+            // (what a closed group says when nothing in it is new)
+            group.brief = !latest ? "" : mine.length === 1 ? latest.title
+                : mine.length === 2 ? t("%1, and one more", group === file ? "%1, e un altro" : "%1, e un’altra").arg(latest.title)
+                : t("%1, and %2 more", group === file ? "%1, e altri %2" : "%1, e altre %2").arg(latest.title).arg(mine.length - 1);
             if (group.name === "chat") {
-                group.note = acts.length > 0 ? t("%1 new", acts.length === 1 ? "1 nuovo" : "%1 nuovi").arg(acts.length) : "";
+                group.note = acts.length > 0 ? fresh(acts.length) : "";
             } else if (group.name === "file") {
-                const going = waiting.length, fresh = acts.length - going;
-                group.note = [going === 1 ? t("a copy going on", "copia in corso") : going > 1 ? t("%1 copies going on", "%1 copie in corso").arg(going) : "", fresh > 0 ? t("%1 new", fresh === 1 ? "1 nuovo" : "%1 nuovi").arg(fresh) : ""].filter(Boolean).join(", ");
+                const going = waiting.length;
+                group.note = [going === 1 ? t("an operation in progress", "un’operazione in corso") : going > 1 ? t("%1 operations in progress", "%1 operazioni in corso").arg(going) : "", acts.length > going ? fresh(acts.length - going) : ""].filter(Boolean).join(", ");
             } else {
                 const solved = mine.filter(entry => entry.solved).length;
-                group.note = waiting.length > 0 ? t("%1 to look at", "%1 da vedere").arg(waiting.length) : solved > 0 ? t("%1 solved", solved === 1 ? "1 risolto" : "%1 risolti").arg(solved) : "";
+                group.note = waiting.length > 0 ? t("%1 to look at", "%1 da vedere").arg(waiting.length) : solved > 0 ? t("%1 solved", solved === 1 ? "%1 risolto" : "%1 risolti").arg(solved) : "";
             }
         }
-        openCount = all.filter(entry => entry.open).length;
-        clearable = all.filter(entry => !entry.open).length;
+        // (the same measure as NgRows.clear)
+        clearable = all.filter(entry => !entry.open && (entry.rows.length === 0 || entry.solved || entry.rows.some(row => row.isOver))).length;
         silent = hushed;
+    }
+    function fresh(count: int): string {
+        return t("%1 new", count === 1 ? "%1 nuovo" : "%1 nuovi").arg(count);
+    }
+    function figuresOf(acts): var {
+        return acts.filter(entry => entry.figure).slice(0, 3).map(entry => ({ symbol: entry.symbol, value: entry.figure, unit: entry.unit, wrong: entry.wrong, running: entry.running }));
+    }
+    // a job went on: its card alone, many times a second
+    function step(row) {
+        const key = "r:" + row.key;
+        if (key in byKey) {
+            byKey = Object.assign({}, byKey, { [key]: Object.assign(showRow(row, null), { key: key }) });
+            file.figures = figuresOf(Object.values(byKey).filter(entry => entry.group === "file" && entry.live));
+        }
+    }
+
+    // --- the keyboard
+
+    readonly property Item focused: Window.activeFocusItem
+    // the keyboard is in it
+    function holds(item: Item): bool {
+        for (let one = focused; one; one = one.parent) {
+            if (one === item) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // where the arrows stop: the heads of the groups, the cards, the lines
+    function stops(): var {
+        return [chat, system, file].filter(group => group.visible).reduce((list, group) => list.concat(group.stops()), []);
+    }
+    function go(by: int): bool {
+        const list = stops(), at = list.findIndex(item => holds(item));
+        const next = keeping ? null : at >= 0 ? list[at + by] : by > 0 ? list[0] : holds(foot) ? list[list.length - 1] : null;
+        next?.forceActiveFocus(Qt.TabFocusReason);
+        return !!next;
+    }
+    // what has the keyboard is always in sight
+    onFocusedChanged: {
+        if (shown && focused && holds(inside)) {
+            const top = focused.mapToItem(inside, 0, 0).y - NgLook.px(8), foot = top + focused.height + NgLook.px(16);
+            if (top < flick.contentY) {
+                flick.contentY = Math.max(0, top);
+            } else if (foot > flick.contentY + flick.height) {
+                flick.contentY = Math.max(0, Math.min(top, Math.min(foot, flick.contentHeight) - flick.height));
+            }
+        }
+    }
+    onKeepingChanged: {
+        flick.contentY = 0;
+        if (shown) {
+            // (what had the keyboard is hidden now)
+            Qt.callLater(() => keeping ? keep.enter() : (stops()[0] ?? page).forceActiveFocus(Qt.OtherFocusReason));
+        }
+    }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+            event.accepted = go(event.key === Qt.Key_Down ? 1 : -1);
+        }
+    }
+    // the keys that a card and a line have in common
+    function pressed(event, entry, item: Item) {
+        if (event.key === Qt.Key_Delete) {
+            takeAway(entry);
+        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) {
+            menuFor(entry, item);
+        } else {
+            return;
+        }
+        event.accepted = true;
     }
 
     // --- what one does with it
@@ -364,23 +464,17 @@ FocusScope {
         if (entry.rows.some(row => row.isRunning)) {
             return;
         }
+        // (the keyboard goes on from the next one, or the one before)
+        const list = stops(), at = list.findIndex(item => item.entry === entry && holds(item));
+        if (at >= 0) {
+            (list[at + 1]?.entry ? list[at + 1] : list[at - 1]).forceActiveFocus(Qt.TabFocusReason);
+        }
         for (const row of entry.rows.slice()) {
             rows.close(row);
         }
         if (entry.id) {
             NgHistory.dismiss(entry.id);
         }
-    }
-    function clearAll() {
-        for (const entry of Object.values(byKey)) {
-            // (one that is followed keeps its card, and the notification behind it)
-            if (!entry.open) {
-                for (const row of entry.rows.slice()) {
-                    rows.close(row);
-                }
-            }
-        }
-        NgHistory.clear();
     }
     function menuFor(entry, item: Item) {
         menu.entry = entry;
@@ -486,7 +580,7 @@ FocusScope {
                 id: keep
                 width: parent.width
                 visible: page.keeping
-                onBack: page.keeping = false
+                onFinished: page.keeping = false
             }
         }
     }

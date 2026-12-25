@@ -23,16 +23,20 @@ PlasmaExtras.Representation {
 
     required property PlasmoidItem appletInterface
     required property NotificationManager.Settings notificationSettings
-    required property PlasmaCore.Action clearHistoryAction
     required property NotificationManager.Notifications historyModel
     required property Notifications.NgRows rows
 
     readonly property int clearable: column.clearable
     // the tray makes its window as high as this (systemtray/ExpandedRepresentation.qml)
     readonly property real ngWantedHeight: column.wantedHeight
+    // and wider with larger letters
+    readonly property real ngWantedWidth: Kirigami.Units.gridUnit * 24 * Notifications.NgLook.zoom
 
-    function clearAll() {
-        column.clearAll();
+    // the ground under the whole window, still see-through
+    readonly property color ngVeil: Notifications.NgLook.veil
+
+    function keep() {
+        column.keeping = !column.keeping;
     }
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 12

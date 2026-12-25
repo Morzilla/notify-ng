@@ -34,7 +34,8 @@ PlasmoidItem {
         || Plasmoid.location === PlasmaCore.Types.LeftEdge)
 
     // NG: something the history follows still waits for him (see ng/NgColumn.qml)
-    readonly property bool ngOpen: Notifications.NgHistory.entries.some(entry => entry.state === "open")
+    readonly property var ngEntries: Notifications.NgHistory.entries
+    readonly property bool ngOpen: ngEntries.some(entry => entry.state === "open")
 
     readonly property int effectiveStatus: historyModel.activeJobsCount > 0
                      || historyModel.unreadNotificationsCount > 0
@@ -167,7 +168,6 @@ PlasmoidItem {
     fullRepresentation: FullRepresentation {
         appletInterface: root
         notificationSettings: notificationSettings
-        clearHistoryAction: clearHistory
         historyModel: historyModel
         rows: ngRows
     }
@@ -227,9 +227,8 @@ PlasmoidItem {
     }
 
     function clearNotificationHistoryAndShowOsd() {
-        if (historyModel.expiredNotificationsCount > 0 || historyModel.activeNotificationsCount > 0) {
-            historyModel.clear(NotificationManager.Notifications.ClearExpired);
-            Notifications.NgHistory.clear();
+        // NG: (the same as the button of the list, also when only the history on the disk has something)
+        if (ngRows.clear()) {
             Notifications.Globals.shortcuts.showNotificationsHistoryCleaned();
         }
     }
@@ -253,8 +252,20 @@ PlasmoidItem {
             // NG: (what still waits for him stays)
             text: Notifications.NgHistory.t("Clear what is over", "Togli quello che è finito")
             icon.name: "edit-clear-history"
-            visible: (root.fullRepresentationItem?.clearable ?? 0) > 0
-            onTriggered: root.fullRepresentationItem?.clearAll()
+            // (the list knows it exactly, but only while it is open)
+            visible: root.expanded && root.fullRepresentationItem ? root.fullRepresentationItem.clearable > 0
+                : historyModel.expiredNotificationsCount > 0 || root.ngEntries.some(entry => ["past", "solved", "untilRestart"].includes(entry.state))
+            onTriggered: ngRows.clear()
+        },
+        PlasmaCore.Action {
+            // (a button of its own in the heading of the tray's window)
+            priority: PlasmaCore.Action.HighPriority
+            text: Notifications.NgHistory.t("What is kept…", "Che cosa resta…")
+            icon.name: "view-history"
+            onTriggered: {
+                root.expanded = true;
+                root.fullRepresentationItem?.keep();
+            }
         }
     ]
 

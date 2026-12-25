@@ -18,12 +18,22 @@ Rectangle {
     required property var entry
     required property Item page
     readonly property bool hero: entry.gauge !== undefined
-    readonly property bool narrow: actions.implicitWidth > width * 0.33
+    readonly property real lead: hero || entry.figure ? figure.width : NgLook.px(entry.picture ? 64 : 34)
+    // the buttons go under the words when they are wide, or the title would be cut beside them
+    readonly property bool narrow: actions.implicitWidth > width * 0.33 || (actions.implicitWidth > 0 && title.implicitWidth + time.implicitWidth + lead + actions.implicitWidth + NgLook.px(66) > width)
+    // the keyboard is in it (a card without a button is reached with Tab itself)
+    readonly property bool held: page.holds(card)
 
     implicitHeight: Math.max(NgLook.px(56), layout.implicitHeight + NgLook.px(hero ? 26 : 18))
     radius: NgLook.px(hero ? 22 : 19)
-    border.width: 1
-    border.color: NgLook.rim
+    border.width: activeFocus ? Math.max(1, NgLook.px(1.5)) : 1
+    border.color: activeFocus ? NgLook.chosenEdge : NgLook.rim
+    activeFocusOnTab: entry.buttons.length === 0 && !entry.reply
+    Keys.onPressed: event => {
+        if (!field.activeFocus) {
+            page.pressed(event, entry, card);
+        }
+    }
     gradient: Gradient {
         GradientStop {
             position: 0
@@ -35,7 +45,7 @@ Rectangle {
         }
     }
     Accessible.role: Accessible.ListItem
-    Accessible.name: [entry.figure ? entry.figure + (entry.unit ?? "") : "", entry.title, entry.sub].filter(Boolean).join(", ")
+    Accessible.name: [entry.figure ? entry.figure + (entry.unit === "%" || !entry.unit ? entry.unit ?? "" : " " + entry.unit) : "", entry.title, entry.sub, entry.time].filter(Boolean).join(", ")
 
     HoverHandler {
         id: over
@@ -60,6 +70,8 @@ Rectangle {
             spacing: NgLook.px(12)
 
             NgFigure {
+                id: figure
+                Accessible.ignored: true
                 Layout.preferredWidth: card.hero ? -1 : Math.max(implicitWidth, NgLook.px(54))
                 visible: !!card.entry.figure
                 value: card.entry.figure ?? ""
@@ -69,10 +81,21 @@ Rectangle {
             }
             // who wrote, or the program
             NgFace {
-                visible: !card.entry.figure && !card.entry.picture
+                visible: !card.entry.figure && !card.entry.picture && !card.entry.wrong
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: NgLook.px(2)
                 entry: card.entry
+            }
+            Kirigami.Icon {
+                visible: !!card.entry.wrong && !card.entry.figure
+                Layout.alignment: Qt.AlignTop
+                Layout.margins: NgLook.px(5)
+                implicitWidth: NgLook.px(24)
+                implicitHeight: NgLook.px(24)
+                source: "dialog-error-symbolic"
+                isMask: true
+                color: NgLook.amber
+                roundToIconSize: false
             }
             NgPicture {
                 visible: !!card.entry.picture
@@ -86,19 +109,22 @@ Rectangle {
                 RowLayout {
                     spacing: NgLook.px(8)
                     NgLabel {
+                        id: title
                         Layout.fillWidth: true
                         text: card.entry.title
                         font.weight: Font.DemiBold
                         font.pixelSize: NgLook.px(card.hero ? 14 : 13)
                     }
                     NgLabel {
+                        id: time
                         small: true
-                        visible: !over.hovered && text.length > 0
+                        visible: !away.visible && text.length > 0
                         text: card.entry.time ?? ""
                     }
                     T.AbstractButton {
                         id: away
-                        visible: over.hovered || activeFocus
+                        visible: (over.hovered || card.held) && !(card.entry.rows ?? []).some(row => row.isRunning)
+                        focusPolicy: Qt.TabFocus
                         implicitWidth: NgLook.px(20)
                         implicitHeight: NgLook.px(18)
                         text: card.entry.open ? NgHistory.t("Ignore", "Ignora") : NgHistory.t("Remove", "Togli")
@@ -107,7 +133,7 @@ Rectangle {
                         contentItem: Kirigami.Icon {
                             source: "window-close-symbolic"
                             isMask: true
-                            color: away.hovered ? NgLook.ink : NgLook.soft
+                            color: away.hovered || away.visualFocus ? NgLook.ink : NgLook.soft
                         }
                     }
                 }
@@ -120,7 +146,9 @@ Rectangle {
                     maximumLineCount: card.entry.message ? 4 : 2
                 }
                 // (what does not fit beside the words goes under them)
-                Row {
+                Flow {
+                    id: below
+                    Layout.fillWidth: true
                     Layout.topMargin: NgLook.px(5)
                     visible: card.narrow && !card.hero && under.count > 0
                     spacing: NgLook.px(8)
@@ -129,6 +157,7 @@ Rectangle {
                         model: card.narrow && !card.hero ? card.entry.buttons.length : 0
                         delegate: NgAction {
                             owner: card
+                            most: below.width
                         }
                     }
                 }
@@ -155,7 +184,9 @@ Rectangle {
             mark: card.entry.gauge?.mark ?? 0
             wrong: !!card.entry.wrong
         }
-        Row {
+        Flow {
+            id: foot
+            Layout.fillWidth: true
             visible: card.hero && card.entry.buttons.length > 0
             Layout.topMargin: NgLook.px(3)
             spacing: NgLook.px(8)
@@ -163,6 +194,7 @@ Rectangle {
                 model: card.hero ? card.entry.buttons.length : 0
                 delegate: NgAction {
                     owner: card
+                    most: foot.width
                 }
             }
         }

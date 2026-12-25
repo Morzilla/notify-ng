@@ -75,6 +75,7 @@ RowLayout {
         Layout.fillWidth: true
         spacing: 0
         NgLabel {
+            id: title
             Layout.fillWidth: true
             text: NgHistory.t("Do not disturb", "Non disturbare")
             font.weight: Font.DemiBold
@@ -87,7 +88,9 @@ RowLayout {
         }
     }
     NgButton {
-        visible: !quiet.on
+        id: hour
+        // (with large letters it is the first to go: it is in the menu too)
+        visible: !quiet.on && quiet.width >= NgLook.px(18) + title.implicitWidth + implicitWidth + choose.implicitWidth + toggle.implicitWidth + 4 * quiet.spacing
         text: NgHistory.t("1 hour", "1 ora")
         onClicked: quiet.hush(quiet.inHours(1))
     }
