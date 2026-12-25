@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <QDBusMessage>
+#include <QHash>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
@@ -21,7 +23,7 @@ class NgHistory : public QObject
 
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(QVariantMap rules READ rules NOTIFY changed)
-    // the service has answered at least once
+    // the service answers
     Q_PROPERTY(bool there READ there NOTIFY changed)
     // this run of the shell: the numbers of the notifications begin again with every run
     Q_PROPERTY(QString session READ session CONSTANT)
@@ -35,6 +37,8 @@ public:
     QString session() const;
 
     Q_INVOKABLE void record(const QVariantMap &notification);
+    // the user closed the popup of a notification (for those of a portal nobody else says so)
+    Q_INVOKABLE void closed(const QString &notificationId);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void act(const QString &id, const QString &action);
     Q_INVOKABLE void dismiss(const QString &id);
@@ -43,7 +47,10 @@ public:
 
     // chat, file or system
     Q_INVOKABLE QString groupOf(const QString &desktopEntry, const QString &category, bool hasFiles) const;
-    Q_INVOKABLE bool exists(const QUrl &url) const;
+    // what others write to him: a message, a mail, a web site, the phone
+    Q_INVOKABLE bool isPrivate(const QString &desktopEntry, const QString &category, const QString &notifyRcName, const QString &origin, bool canReply, bool hasFiles) const;
+    // what is known of it; it is looked at in a thread, as a disk of the network may not answer. filesChanged() when it is otherwise
+    Q_INVOKABLE bool exists(const QUrl &url);
     Q_INVOKABLE bool isPicture(const QUrl &url) const;
     Q_INVOKABLE void showInFolder(const QUrl &url);
     Q_INVOKABLE bool hasProgram(const QString &desktopEntry) const;
@@ -57,6 +64,7 @@ public:
 
 Q_SIGNALS:
     void changed();
+    void filesChanged();
     // what came of act(): "done", "cancelled", "failed: ..."
     void acted(const QString &id, const QString &result);
 
@@ -65,8 +73,17 @@ private Q_SLOTS:
 
 private:
     void send(const QString &method, const QVariantList &arguments = {});
+    void dispatch(const QDBusMessage &message);
 
     QVariantList m_entries;
     QVariantMap m_rules;
     bool m_there = false;
+    // what the service could not be told, for when it is back
+    QList<QDBusMessage> m_untold;
+    struct File {
+        bool there = true;
+        bool asking = false;
+        qint64 asked = 0;
+    };
+    QHash<QString, File> m_files;
 };

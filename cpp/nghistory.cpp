@@ -5,10 +5,13 @@
 
 #include "nghistory.h"
 
+#include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QFileInfo>
@@ -17,8 +20,13 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QMimeDatabase>
+#include <QPointer>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QUuid>
+
+#include <algorithm>
+#include <utility>
 
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/CommandLauncherJob>
@@ -42,9 +50,16 @@ NgHistory::NgHistory(QObject *parent)
             this,
             [this](uint id, NotificationManager::Server::CloseReason reason) {
                 if (reason == NotificationManager::Server::CloseReason::DismissedByUser) {
-                    send(u"Closed"_s, {QString(session() + u':' + QString::number(id))});
+                    closed(QString::number(id));
                 }
             });
+    auto *back = new QDBusServiceWatcher(s_service, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
+    connect(back, &QDBusServiceWatcher::serviceRegistered, this, [this] {
+        const QList<QDBusMessage> untold = std::exchange(m_untold, {});
+        for (const QDBusMessage &message : untold) {
+            dispatch(message);
+        }
+    });
     const QDBusMessage list = QDBusMessage::createMethodCall(s_service, s_path, s_service, u"List"_s);
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(list), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
@@ -60,7 +75,36 @@ void NgHistory::send(const QString &method, const QVariantList &arguments)
 {
     QDBusMessage message = QDBusMessage::createMethodCall(s_service, s_path, s_service, method);
     message.setArguments(arguments);
-    QDBusConnection::sessionBus().send(message);
+    dispatch(message);
+}
+
+void NgHistory::dispatch(const QDBusMessage &message)
+{
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, message] {
+        watcher->deleteLater();
+        const QDBusError error = watcher->error();
+        // (a refusal is an answer too)
+        const bool gone = error.type() == QDBusError::ServiceUnknown || error.type() == QDBusError::NoReply || error.name().startsWith("org.freedesktop.DBus.Error.Spawn"_L1);
+        if (!watcher->isError() || !gone) {
+            return;
+        }
+        if (message.member() != "Refresh"_L1) {
+            m_untold.append(message);
+            if (m_untold.size() > 500) {
+                m_untold.removeFirst();
+            }
+        }
+        if (m_there) {
+            m_there = false;
+            Q_EMIT changed();
+        }
+    });
+}
+
+void NgHistory::closed(const QString &notificationId)
+{
+    send(u"Closed"_s, {QString(session() + u':' + notificationId)});
 }
 
 void NgHistory::take(const QString &json)
@@ -131,27 +175,81 @@ void NgHistory::setRule(const QString &name, const QVariant &value)
     send(u"SetRule"_s, {name, QVariant::fromValue(QDBusVariant(value))});
 }
 
-QString NgHistory::groupOf(const QString &desktopEntry, const QString &category, bool hasFiles) const
+static bool isMessage(const QString &category)
 {
-    if (category.startsWith("im"_L1) || category.startsWith("email"_L1) || category.startsWith("call"_L1)) {
-        return u"chat"_s;
-    }
-    if (hasFiles) {
-        return u"file"_s;
-    }
-    if (const KService::Ptr service = KService::serviceByDesktopName(desktopEntry)) {
-        for (const auto &kind : {u"InstantMessaging"_s, u"Chat"_s, u"IRCClient"_s, u"Email"_s}) {
-            if (service->categories().contains(kind)) {
-                return u"chat"_s;
-            }
-        }
-    }
-    return u"system"_s;
+    return category.startsWith("im"_L1) || category.startsWith("email"_L1) || category.startsWith("call"_L1);
 }
 
-bool NgHistory::exists(const QUrl &url) const
+static bool isOfKind(const QString &desktopEntry, const QStringList &kinds)
 {
-    return !url.isEmpty() && (!url.isLocalFile() || QFileInfo::exists(url.toLocalFile()));
+    const KService::Ptr service = desktopEntry.isEmpty() ? KService::Ptr() : KService::serviceByDesktopName(desktopEntry);
+    return service && std::ranges::any_of(kinds, [&](const QString &kind) {
+        return service->categories().contains(kind);
+    });
+}
+
+static const QStringList s_talkers = {u"InstantMessaging"_s, u"Chat"_s, u"IRCClient"_s, u"Email"_s};
+
+QString NgHistory::groupOf(const QString &desktopEntry, const QString &category, bool hasFiles) const
+{
+    // (a picture that came in a chat is a message first)
+    if (isMessage(category) || isOfKind(desktopEntry, s_talkers)) {
+        return u"chat"_s;
+    }
+    return hasFiles ? u"file"_s : u"system"_s;
+}
+
+bool NgHistory::isPrivate(const QString &desktopEntry, const QString &category, const QString &notifyRcName, const QString &origin, bool canReply, bool hasFiles) const
+{
+    if (canReply || !origin.isEmpty() || isMessage(category) || isOfKind(desktopEntry, s_talkers)) {
+        return true;
+    }
+    for (const auto &who : {"kdeconnect"_L1, "akonadi"_L1, "kmail"_L1}) {
+        if (notifyRcName.startsWith(who)) {
+            return true;
+        }
+    }
+    if (desktopEntry.startsWith("org.kde.kdeconnect"_L1)) {
+        return true;
+    }
+    // what a browser says is a web site's, unless it is about a file it has fetched
+    return !hasFiles && isOfKind(desktopEntry, {u"WebBrowser"_s});
+}
+
+bool NgHistory::exists(const QUrl &url)
+{
+    if (url.isEmpty() || !url.isLocalFile()) {
+        return !url.isEmpty();
+    }
+    // (never taken apart: a thread that waits for a dead disk would keep the shell from ending)
+    static auto *s_threads = [] {
+        auto *threads = new QThreadPool;
+        threads->setMaxThreadCount(4);
+        return threads;
+    }();
+    const QString path = url.toLocalFile();
+    if (m_files.size() > 2000) {
+        m_files.clear();
+    }
+    File &file = m_files[path];
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!file.asking && now - file.asked > 4000) {
+        file.asking = true;
+        file.asked = now;
+        s_threads->start([path, self = QPointer(this)] {
+            const bool there = QFileInfo::exists(path);
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [path, self, there] {
+                if (self) {
+                    File &file = self->m_files[path];
+                    file.asking = false;
+                    if (std::exchange(file.there, there) != there) {
+                        Q_EMIT self->filesChanged();
+                    }
+                }
+            });
+        });
+    }
+    return file.there;
 }
 
 bool NgHistory::isPicture(const QUrl &url) const

@@ -707,7 +707,13 @@ QtObject {
                 replySubmitButtonIconName: popup.replySubmitButtonIconName
 
                 // explicit close, even when resident
-                onCloseClicked: globals.popupNotificationsModel.close(globals.popupNotificationsModel.index(index, 0))
+                onCloseClicked: {
+                    // NG: what he closes is not kept (the server says so by itself, a portal does not; twice does no harm)
+                    if (popup.type === NotificationManager.Notifications.NotificationType) {
+                        Notifications.NgHistory.closed(popup.notificationId);
+                    }
+                    globals.popupNotificationsModel.close(globals.popupNotificationsModel.index(index, 0));
+                }
                 onDismissClicked: model.dismissed = true
                 onConfigureClicked: globals.popupNotificationsModel.configure(globals.popupNotificationsModel.index(index, 0))
                 onDefaultActionInvoked: {
