@@ -18,15 +18,32 @@ import org.kde.plasma.plasmoid
 Item {
     id: popup
 
-    Layout.minimumWidth: Kirigami.Units.gridUnit * 24
     // NG: the notifications are a column, as high as what is in it (up to 40 units, then it scrolls). The window grows with
     // its smallest height by itself; main.qml puts the usual one back when another applet is shown or the window closes
     readonly property bool ngColumn: systemTrayState.expanded && systemTrayState.activeApplet?.fullRepresentationItem?.ngWantedHeight !== undefined
-    readonly property real ngHeight: !ngColumn ? 0 : Math.min(Kirigami.Units.gridUnit * 40, trayHeading.height + plasmoidHeading.bottomPadding + systemTrayState.activeApplet.fullRepresentationItem.ngWantedHeight)
-    Layout.minimumHeight: Math.max(Kirigami.Units.gridUnit * 24, Math.round(ngHeight))
+    // (never more than the screen has beside the panel; main.qml says how much that is)
+    property size ngRoom: Qt.size(Infinity, Infinity)
+    readonly property real ngHeight: !ngColumn ? 0 : Math.min(ngRoom.height, Kirigami.Units.gridUnit * 40, trayHeading.height + plasmoidHeading.bottomPadding + systemTrayState.activeApplet.fullRepresentationItem.ngWantedHeight)
+    readonly property real ngWidth: !ngColumn ? 0 : Math.min(ngRoom.width, systemTrayState.activeApplet.fullRepresentationItem.ngWantedWidth)
+    Layout.minimumWidth: Math.max(Kirigami.Units.gridUnit * 24, Math.round(ngWidth))
+    Layout.minimumHeight: Math.max(Math.min(ngRoom.height, Kirigami.Units.gridUnit * 24), Math.round(ngHeight))
 
     property alias hiddenLayout: hiddenItemsView.layout
     property alias plasmoidContainer: container
+
+    // NG: the glass alone is too light over a white page (or too dark over a black one) for small texts
+    Rectangle {
+        anchors {
+            fill: parent
+            topMargin: -dialog.topPadding
+            leftMargin: -dialog.leftPadding
+            rightMargin: -dialog.rightPadding
+            bottomMargin: -dialog.bottomPadding
+        }
+        visible: popup.ngColumn
+        radius: 14
+        color: systemTrayState.activeApplet?.fullRepresentationItem?.ngVeil ?? "transparent"
+    }
 
     // Header
     PlasmaExtras.PlasmoidHeading {
@@ -265,7 +282,8 @@ Item {
 
                 KeyNavigation.down: backButton.KeyNavigation.down
                 KeyNavigation.left: configureButton.visible ? configureButton : configureButton.KeyNavigation.left
-                KeyNavigation.tab: hiddenItemsView.visible ? hiddenItemsView.layout : container.currentItem?.nextItemInFocusChain() ?? null
+                // NG: asked when the key is pressed: what was first in the applet may be hidden by now
+                Keys.onTabPressed: (hiddenItemsView.visible ? hiddenItemsView.layout : container.currentItem?.nextItemInFocusChain())?.forceActiveFocus(Qt.TabFocusReason)
 
                 PlasmaComponents.ToolTip {
                     text: parent.text

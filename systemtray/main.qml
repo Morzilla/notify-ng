@@ -522,18 +522,43 @@ ContainmentItem {
 
             backgroundHints: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground) ? PlasmaCore.AppletPopup.SolidBackground : PlasmaCore.AppletPopup.StandardBackground
 
-            // NG: the height it has for every other applet (see ngColumn in ExpandedRepresentation.qml)
-            property int ngUsual: 0
+            // NG: the size it has for every other applet (see ngColumn in ExpandedRepresentation.qml), and the one the column was given
+            property size ngUsual: Qt.size(0, 0)
+            property size ngGiven: Qt.size(0, 0)
             readonly property bool ngColumn: expandedRepresentation.ngColumn
+            readonly property size ngWanted: Qt.size(expandedRepresentation.Layout.minimumWidth, expandedRepresentation.Layout.minimumHeight)
+            // (a size that is not the one given is his, made by hand)
             function ngBack() {
-                if (ngUsual > 0) {
-                    height = ngUsual;
-                    ngUsual = 0;
+                if (ngUsual.height > 0) {
+                    if (Math.abs(height - ngGiven.height) < 2) {
+                        height = ngUsual.height;
+                    }
+                    if (Math.abs(width - ngGiven.width) < 2) {
+                        width = ngUsual.width;
+                    }
+                    ngUsual = Qt.size(0, 0);
                 }
             }
+            // the window grows by itself with its smallest size, it does not get smaller again
+            function ngFit() {
+                if (!ngColumn || ngUsual.height <= 0) {
+                    return;
+                }
+                const next = Qt.size(Math.max(ngUsual.width, ngWanted.width + leftPadding + rightPadding), Math.max(Math.min(ngUsual.height, expandedRepresentation.ngRoom.height + topPadding + bottomPadding), ngWanted.height + topPadding + bottomPadding));
+                if (ngGiven.height <= 0 || Math.abs(height - ngGiven.height) < 2) {
+                    height = next.height;
+                }
+                if (ngGiven.width <= 0 || Math.abs(width - ngGiven.width) < 2) {
+                    width = next.width;
+                }
+                ngGiven = next;
+            }
+            onNgWantedChanged: Qt.callLater(ngFit)
             onNgColumnChanged: {
                 if (ngColumn) {
-                    ngUsual = height;
+                    ngUsual = Qt.size(width, height);
+                    ngGiven = Qt.size(0, 0);
+                    Qt.callLater(ngFit);
                 } else {
                     Qt.callLater(ngBack);
                 }
@@ -555,6 +580,11 @@ ContainmentItem {
             }
             mainItem: ExpandedRepresentation {
                 id: expandedRepresentation
+
+                ngRoom: {
+                    const free = root.availableScreenRect, gap = 2 * dialog.margin;
+                    return Qt.size(free.width - dialog.leftPadding - dialog.rightPadding - gap, Math.min(free.height - gap, Math.floor(Screen.height * 0.95)) - dialog.topPadding - dialog.bottomPadding);
+                }
 
                 Keys.onEscapePressed: event => {
                     systemTrayState.expanded = false
