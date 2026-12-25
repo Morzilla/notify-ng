@@ -73,6 +73,7 @@ private Q_SLOTS:
 
 private:
     void send(const QString &method, const QVariantList &arguments = {});
+    void tellAgain();
     void dispatch(const QDBusMessage &message);
 
     QVariantList m_entries;

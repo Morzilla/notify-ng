@@ -156,6 +156,7 @@ QtObject {
             // (a notification's text can be written in tags)
             readonly property string plain: body.replace(/<br\s*\/?>/g, " ").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim()
 
+            onIsOverChanged: root.changed()
             onSummaryChanged: later()
             onBodyChanged: later()
             onUpdatedChanged: later()

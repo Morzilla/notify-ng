@@ -335,7 +335,7 @@ FocusScope {
             // (what a closed group says when nothing in it is new)
             group.brief = !latest ? "" : mine.length === 1 ? latest.title
                 : mine.length === 2 ? t("%1, and one more", group === file ? "%1, e un altro" : "%1, e un’altra").arg(latest.title)
-                : t("%1, and %2 more", group === file ? "%1, e altri %2" : "%1, e altre %2").arg(latest.title).arg(mine.length - 1);
+                : t("%1, and %2 more", group === file ? "%1, e altri %2" : "%1, e altre %2").replace("%2", mine.length - 1).replace("%1", () => latest.title);
             if (group.name === "chat") {
                 group.note = acts.length > 0 ? fresh(acts.length) : "";
             } else if (group.name === "file") {

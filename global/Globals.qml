@@ -318,6 +318,13 @@ QtObject {
                 && rect2.y < rect1.y + rect1.height;
     }
 
+    // NG: the list can be as high as the screen: what has no room over it or under it goes at its side
+    function besideDialog(popup, screenRect) {
+        const left = obstructingDialog.x - popup.width - popupEdgeDistance;
+        const right = obstructingDialog.x + obstructingDialog.width + popupEdgeDistance;
+        return left >= screenRect.x ? left : right + popup.width <= screenRect.x + screenRect.width ? right : popup.x;
+    }
+
     function positionPopups() {
         if (!plasmoid) {
             return;
@@ -394,7 +401,12 @@ QtObject {
                 // positioning it again, hence the temporary Qt.rect with explicit "y" and not just the popup as a whole
                 if (obstructingDialog && obstructingDialog.visible
                         && rectIntersect(obstructingDialog, Qt.rect(popup.x, y, popup.width, popup.height))) {
-                    y = obstructingDialog.y + obstructingDialog.height + popupEdgeDistance;
+                    const under = obstructingDialog.y + obstructingDialog.height + popupEdgeDistance;
+                    if (under + popup.height <= screenRect.y + screenRect.height) {
+                        y = under;
+                    } else {
+                        popup.x = besideDialog(popup, screenRect);
+                    }
                 }
                 popup.y = y;
                 // If the popup isn't ready yet, ignore its occupied space for now.
@@ -404,7 +416,12 @@ QtObject {
                 y -= popup.height;
                 if (obstructingDialog && obstructingDialog.visible
                         && rectIntersect(obstructingDialog, Qt.rect(popup.x, y, popup.width, popup.height))) {
-                    y = obstructingDialog.y - popup.height - popupEdgeDistance;
+                    const over = obstructingDialog.y - popup.height - popupEdgeDistance;
+                    if (over >= screenRect.y) {
+                        y = over;
+                    } else {
+                        popup.x = besideDialog(popup, screenRect);
+                    }
                 }
                 popup.y = y;
                 if (popup.height > 0) {

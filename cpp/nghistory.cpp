@@ -55,10 +55,7 @@ NgHistory::NgHistory(QObject *parent)
             });
     auto *back = new QDBusServiceWatcher(s_service, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
     connect(back, &QDBusServiceWatcher::serviceRegistered, this, [this] {
-        const QList<QDBusMessage> untold = std::exchange(m_untold, {});
-        for (const QDBusMessage &message : untold) {
-            dispatch(message);
-        }
+        tellAgain();
     });
     const QDBusMessage list = QDBusMessage::createMethodCall(s_service, s_path, s_service, u"List"_s);
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(list), this);
@@ -78,6 +75,14 @@ void NgHistory::send(const QString &method, const QVariantList &arguments)
     dispatch(message);
 }
 
+void NgHistory::tellAgain()
+{
+    const QList<QDBusMessage> untold = std::exchange(m_untold, {});
+    for (const QDBusMessage &message : untold) {
+        dispatch(message);
+    }
+}
+
 void NgHistory::dispatch(const QDBusMessage &message)
 {
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
@@ -87,6 +92,12 @@ void NgHistory::dispatch(const QDBusMessage &message)
         // (a refusal is an answer too)
         const bool gone = error.type() == QDBusError::ServiceUnknown || error.type() == QDBusError::NoReply || error.name().startsWith("org.freedesktop.DBus.Error.Spawn"_L1);
         if (!watcher->isError() || !gone) {
+            // (it was only stuck, and answers again)
+            if (!m_there) {
+                m_there = true;
+                Q_EMIT changed();
+                tellAgain();
+            }
             return;
         }
         if (message.member() != "Refresh"_L1) {
