@@ -9,6 +9,7 @@
 // of the notification while it lives.
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
@@ -760,7 +761,8 @@ FocusScope {
     // what has the keyboard is always in sight
     onFocusedChanged: {
         if (shown && focused && holds(inside)) {
-            const top = focused.mapToItem(inside, 0, 0).y - NgLook.px(8), foot = top + focused.height + NgLook.px(16);
+            // (clear of the edges, where the list fades out)
+            const top = focused.mapToItem(inside, 0, 0).y - NgLook.px(24), foot = top + focused.height + NgLook.px(58);
             if (top < flick.contentY) {
                 flick.contentY = Math.max(0, top);
             } else if (foot > flick.contentY + flick.height) {
@@ -954,6 +956,21 @@ FocusScope {
         contentHeight: Math.max(inside.height, room)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+        // Where the list goes on it fades out instead of being cut: the more, the more there is beyond that edge (the
+        // empty room that keeps an entry in its place is nothing that goes on)
+        // (short above: the title of an entry that is kept still right under the heading must stay readable)
+        readonly property real fadeTop: NgLook.px(16)
+        readonly property real fadeFoot: NgLook.px(30)
+        readonly property real fadeAbove: Math.max(0, Math.min(1, contentY / fadeTop))
+        readonly property real fadeBelow: Math.max(0, Math.min(1, (inside.height - contentY - height) / fadeFoot))
+        // (drawn in software there are no effects: the list would not be there at all)
+        layer.enabled: (fadeAbove > 0 || fadeBelow > 0) && GraphicsInfo.api !== GraphicsInfo.Software
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: edges
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1
+        }
         Kirigami.WheelHandler {
             target: flick
         }
@@ -1080,6 +1097,23 @@ FocusScope {
                 enabled: page.keeping
                 onFinished: page.keeping = false
             }
+        }
+    }
+
+    // What of the list is seen, for its layer
+    Rectangle {
+        id: edges
+        anchors.fill: flick
+        visible: false
+        layer.enabled: flick.layer.enabled
+        function part(long: real): real {
+            return height > 0 ? Math.min(0.5, long / height) : 0;
+        }
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.alpha("black", 1 - flick.fadeAbove) }
+            GradientStop { position: edges.part(flick.fadeTop); color: "black" }
+            GradientStop { position: 1 - edges.part(flick.fadeFoot); color: "black" }
+            GradientStop { position: 1; color: Qt.alpha("black", 1 - flick.fadeBelow) }
         }
     }
 
