@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQuickItem>
+#include <QSet>
 #include <QSize>
 #include <QTimer>
 #include <QUrl>
@@ -53,7 +54,7 @@ public:
     // how large a picture is: read in a thread, measured() when it is known. (0, 0): not yet known; (-1, -1): it cannot be read
     Q_INVOKABLE QSize sizeOf(const QUrl &url);
 
-    // into the clipboard again: one of Klipper's, or a file (as itself, and a picture as a picture too)
+    // into the clipboard again: one of Klipper's, or a file (as itself, and a picture as a picture too). copied() says whether it is there
     Q_INVOKABLE void copy(const QString &uuid);
     Q_INVOKABLE void copyFile(const QUrl &url, bool picture);
     // into Spectacle's folder with the name it had given it, or one with its date and time. Never over another file
@@ -72,6 +73,8 @@ Q_SIGNALS:
     void measured();
     // @p problem: nothing, or why not
     void saved(const QString &uuid, const QUrl &url, const QString &problem);
+    // @p what: the uuid, or the address of the file
+    void copied(const QString &what, bool done);
 
 private:
     struct Clip {
@@ -96,6 +99,7 @@ private:
     QTimer m_soon;
     QHash<QString, QSize> m_sizes;
     QHash<QString, QUrl> m_saved;
+    QSet<QString> m_saving;
 };
 
 } // namespace NgNotify

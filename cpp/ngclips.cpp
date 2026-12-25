@@ -56,9 +56,8 @@ static QThreadPool *threads()
 NgClips::NgClips(QObject *parent)
     : QObject(parent)
 {
-    // (a picture is written a moment after it is in the list, and several things change at once)
+    // (several things change at once)
     m_soon.setSingleShot(true);
-    m_soon.setInterval(120);
     connect(&m_soon, &QTimer::timeout, this, &NgClips::read);
 }
 
@@ -98,7 +97,7 @@ void NgClips::watch(bool on)
         // (it is not needed to see them, only to hear of changes: not while the column is opening)
         QTimer::singleShot(400, this, [this] {
             if (m_on && ensureModel()) {
-                m_soon.start();
+                m_soon.start(120);
             }
         });
     } else {
@@ -120,10 +119,10 @@ void NgClips::look()
             // (its model lives as long as somebody uses it, and would go on writing down what is copied)
             m_klipper = nullptr;
             leave();
-            m_soon.start();
+            m_soon.start(120);
         });
     }
-    m_soon.start();
+    m_soon.start(120);
     if (m_on) {
         ensureModel();
     }
@@ -154,7 +153,7 @@ bool NgClips::ensureModel()
     m_model->setParent(this);
     if (auto *model = qobject_cast<QAbstractItemModel *>(m_model)) {
         const auto later = [this] {
-            m_soon.start();
+            m_soon.start(120);
         };
         connect(model, &QAbstractItemModel::rowsInserted, this, later);
         connect(model, &QAbstractItemModel::rowsRemoved, this, later);
@@ -169,6 +168,7 @@ bool NgClips::ensureModel()
 void NgClips::read()
 {
     QList<Clip> clips;
+    bool coming = false;
     if (m_klipper) {
         const QSqlDatabase database = QSqlDatabase::database(u"klipper"_s, false);
         if (database.isOpen()) {
@@ -183,18 +183,21 @@ void NgClips::read()
                 "WHERE main.mimetypes NOT LIKE '%text/%' ORDER BY main.added_time DESC"_s);
             while (query.next()) {
                 const QString uuid = query.value(0).toString();
-                clips.append({uuid, folder + uuid + u'/' + query.value(3).toString(), folder + uuid + u'/' + query.value(4).toString(),
-                              qint64(query.value(1).toDouble() * 1000), qint64(query.value(2).toDouble() * 1000)});
+                const Clip clip{uuid, folder + uuid + u'/' + query.value(3).toString(), folder + uuid + u'/' + query.value(4).toString(),
+                                qint64(query.value(1).toDouble() * 1000), qint64(query.value(2).toDouble() * 1000)};
+                // (Klipper lists a picture before it is on the disk, which it is all at once: its file gets its name when it is whole)
+                if (QFile::exists(clip.path)) {
+                    clips.append(clip);
+                } else if (qAbs(QDateTime::currentMSecsSinceEpoch() - clip.at) < 120'000) {
+                    coming = true;
+                }
             }
         }
     }
+    if (coming && m_on) {
+        m_soon.start(300);
+    }
     if (const bool was = std::exchange(m_was, there()); clips != m_clips || was != m_was) {
-        // (one that was not written out yet when it was measured)
-        for (const Clip &clip : std::as_const(clips)) {
-            if (!find(clip.uuid)) {
-                m_sizes.remove(clip.path);
-            }
-        }
         m_clips = clips;
         Q_EMIT changed();
     }
@@ -214,18 +217,20 @@ QSize NgClips::sizeOf(const QUrl &url)
     }
     m_sizes.insert(path, QSize(0, 0));
     threads()->start([path, self = QPointer(this)] {
-        const auto measure = [&path] {
-            return QImageReader(path).size();
-        };
-        QSize size = measure();
-        // (Klipper tells of a picture before all of it is on the disk)
-        for (int i = 0; !size.isValid() && i < 5 && QFileInfo(path).lastModified().secsTo(QDateTime::currentDateTime()) < 10; ++i) {
-            QThread::msleep(150);
-            size = measure();
+        const QSize size = QImageReader(path).size();
+        const QFileInfo file(path);
+        // (somebody may still be writing it: it is measured again when it is asked for next)
+        const bool young = !size.isValid() && file.exists() && file.lastModified().secsTo(QDateTime::currentDateTime()) < 10;
+        if (young) {
+            QThread::msleep(300);
         }
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [path, self, size] {
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [path, self, size, young] {
             if (self) {
-                self->m_sizes.insert(path, size.isValid() ? size : QSize(-1, -1));
+                if (young) {
+                    self->m_sizes.remove(path);
+                } else {
+                    self->m_sizes.insert(path, size.isValid() ? size : QSize(-1, -1));
+                }
                 ++self->m_measures;
                 Q_EMIT self->measured();
             }
@@ -236,9 +241,10 @@ QSize NgClips::sizeOf(const QUrl &url)
 
 void NgClips::copy(const QString &uuid)
 {
-    if (ensureModel()) {
-        QMetaObject::invokeMethod(m_model, "moveToTop", Q_ARG(QString, uuid));
-    }
+    const Clip *clip = find(uuid);
+    // (Klipper puts it there also when its file is gone, and then there is nothing in the clipboard)
+    const bool done = clip && QFileInfo(clip->path).isReadable() && ensureModel() && QMetaObject::invokeMethod(m_model, "moveToTop", Q_ARG(QString, uuid));
+    Q_EMIT copied(uuid, done);
 }
 
 void NgClips::remove(const QString &uuid)
@@ -251,14 +257,21 @@ void NgClips::remove(const QString &uuid)
 void NgClips::copyFile(const QUrl &url, bool picture)
 {
     const QString path = url.toLocalFile();
-    threads()->start([url, path, picture] {
+    threads()->start([url, path, picture, self = QPointer(this)] {
+        const bool there = QFileInfo(path).isReadable();
         QByteArray bytes;
         QImage image;
         if (QFile file(path); picture && file.size() < 100'000'000 && file.open(QIODevice::ReadOnly)) {
             bytes = file.readAll();
             image = QImage::fromData(bytes);
         }
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [url, path, bytes, image] {
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [url, path, bytes, image, there, self] {
+            if (self) {
+                Q_EMIT self->copied(url.toString(), there);
+            }
+            if (!there) {
+                return;
+            }
             auto *data = new QMimeData;
             data->setUrls({url});
             KUrlMimeData::exportUrlsToPortal(data);
@@ -287,9 +300,11 @@ static QString spectaclesFolder()
 void NgClips::save(const QString &uuid)
 {
     const Clip *clip = find(uuid);
-    if (!clip) {
+    // (two at once would not see each other's file)
+    if (!clip || m_saving.contains(uuid)) {
         return;
     }
+    m_saving.insert(uuid);
     const QString moment = QDateTime::fromMSecsSinceEpoch(clip->at).toString(u"yyyyMMdd_HHmmss"_s);
     threads()->start([clip = *clip, folder = spectaclesFolder(), moment, word = i18ndc("spectacle", "part of default image filename template", "Screenshot"), self = QPointer(this)] {
         QUrl url;
@@ -325,6 +340,7 @@ void NgClips::save(const QString &uuid)
         }
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self, uuid = clip.uuid, url, problem] {
             if (self) {
+                self->m_saving.remove(uuid);
                 if (!url.isEmpty()) {
                     self->m_saved.insert(uuid, url);
                 }

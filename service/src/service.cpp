@@ -343,7 +343,12 @@ static QJsonArray shotsOf(const QJsonObject &entry, int count)
 
 static void keepShot(QJsonObject &entry, const QJsonObject &before, const QString &key, qint64 at)
 {
-    QJsonArray shots = shotsOf(before, entry.value("count"_L1).toInt(1) - 1);
+    const int count = entry.value("count"_L1).toInt(1) - 1;
+    QJsonArray shots = shotsOf(before, count);
+    // (an older version counted some and did not keep their moments: the last of them is known)
+    if (const qint64 last = before.value("updated"_L1).toInteger(); shots.size() < count && !shots.isEmpty() && shots.last()["t"_L1].toInteger() < last) {
+        shots.append(QJsonObject{{"t"_L1, last}});
+    }
     const QJsonObject shot{{"k"_L1, key}, {"t"_L1, at}};
     for (qsizetype i = 0; i < shots.size(); ++i) {
         // (or the last of an older version, told again)
@@ -526,10 +531,12 @@ void Service::Drop(const QString &id, qlonglong at)
     }
     const int count = entry->value("count"_L1).toInt(1);
     QJsonArray shots = shotsOf(*entry, count), keys = entry->value("keys"_L1).toArray();
+    bool latest = false;
     for (qsizetype i = 0; i < shots.size(); ++i) {
         if (shots.at(i)["t"_L1].toInteger() == at) {
             const QString key = shots.at(i)["k"_L1].toString();
             shots.removeAt(i);
+            latest = i == shots.size();
             for (qsizetype j = keys.size() - 1; j >= 0; --j) {
                 if (keys.at(j).toString() == key) {
                     keys.removeAt(j);
@@ -541,8 +548,8 @@ void Service::Drop(const QString &id, qlonglong at)
     entry->insert("shots"_L1, shots);
     entry->insert("keys"_L1, keys);
     entry->insert("count"_L1, count - 1);
-    // (without the latest it is as old as the one before)
-    if (shots.size() == count - 1 && !shots.isEmpty()) {
+    // Without the latest it is as old as the one before. (Of an older version's only the first and the last are known: with the first alone, not when)
+    if (!shots.isEmpty() && (shots.size() == count - 1 || (latest && shots.size() > 1))) {
         entry->insert("updated"_L1, shots.last()["t"_L1]);
     }
     if (count <= 1) {

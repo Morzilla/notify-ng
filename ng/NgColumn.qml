@@ -86,6 +86,10 @@ FocusScope {
         rebuild();
     }
     onShownChanged: {
+        if (!shown) {
+            // (what he has just taken away goes, while the clipboard's history is still at hand)
+            shotsPage.settle();
+        }
         NgClips.watch(shown);
         if (shown) {
             NgLook.around = page;
@@ -601,7 +605,7 @@ FocusScope {
         for (const e of NgHistory.entries) {
             (e.keys ?? []).forEach(key => known[key] = true);
             if (captures.isCapture(e.rc ?? "", e.event ?? "") && e.state !== "ignored" && e.state !== "hushed") {
-                list.push({ key: e.id, id: e.id, event: e.event, title: e.title || e.appName || "", urls: e.urls ?? [], count: e.count ?? 1, created: e.created, updated: e.updated, shots: e.shots ?? [] });
+                list.push({ key: e.id, id: e.id, event: e.event, title: e.title || e.appName || "", urls: e.urls ?? [], count: e.count ?? 1, created: e.created, updated: e.updated, shots: Array.from(typeof e.shots === "object" ? e.shots ?? [] : []).filter(shot => shot?.t > 0) });
             }
         }
         for (const row of live.values()) {

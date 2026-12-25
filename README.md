@@ -35,6 +35,8 @@ each: the file it was saved to, or for the clipboard the one that came into Klip
 within four seconds of the notification. ng-notifyd keeps when each repeat was (`shots`). For what an older version merged into
 one entry it is what Spectacle put there in between, which is less certain. `cpp/ngclips.*` reads Klipper's own database, open in
 the same process, only while Klipper is there; no copies are kept. "Save" writes into Spectacle's folder and never over a file.
+One that is taken away can be had back for seven seconds (a button over the page, or Ctrl+Z); then it goes, one of the clipboard also
+from Klipper's history.
 
 ## Plasma's own applet
 
