@@ -8,6 +8,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QUuid>
 
 #include <algorithm>
@@ -26,6 +27,8 @@ void Rules::load()
     solvedHours = qBound(0, file.value("History/SolvedHours", solvedHours).toInt(), 24 * 90);
     keepText = file.value("History/KeepText", keepText).toBool();
     keepSilent = file.value("History/KeepSilent", keepSilent).toBool();
+    const QString chosen = file.value("History/KeepChosen").toString();
+    keepChosen = chosen == "yes"_L1 || chosen == "no"_L1 ? chosen : u"ask"_s;
 }
 
 void Rules::save() const
@@ -35,11 +38,48 @@ void Rules::save() const
     file.setValue("History/SolvedHours", solvedHours);
     file.setValue("History/KeepText", keepText);
     file.setValue("History/KeepSilent", keepSilent);
+    file.setValue("History/KeepChosen", keepChosen);
 }
 
 QJsonObject Rules::toJson() const
 {
-    return {{"days"_L1, days}, {"solvedHours"_L1, solvedHours}, {"keepText"_L1, keepText}, {"keepSilent"_L1, keepSilent}};
+    return {{"days"_L1, days}, {"solvedHours"_L1, solvedHours}, {"keepText"_L1, keepText}, {"keepSilent"_L1, keepSilent}, {"keepChosen"_L1, keepChosen}};
+}
+
+// (a slash would make a group of it)
+static QString asKey(const QString &program)
+{
+    return QString::fromLatin1(QUrl::toPercentEncoding(program, " |:@"));
+}
+
+void Programs::load()
+{
+    QSettings file(rulesFile(), QSettings::IniFormat);
+    file.beginGroup("Categories");
+    const QStringList moved = file.childKeys();
+    for (const QString &key : moved) {
+        categories.insert(QUrl::fromPercentEncoding(key.toLatin1()), file.value(key).toString());
+    }
+    file.endGroup();
+    file.beginGroup("Silenced");
+    const QStringList quiet = file.childKeys();
+    for (const QString &key : quiet) {
+        const QStringList said = file.value(key).toStringList();
+        silenced.insert(QUrl::fromPercentEncoding(key.toLatin1()), {said.value(1), said.value(0).toLongLong()});
+    }
+}
+
+void Programs::save() const
+{
+    QSettings file(rulesFile(), QSettings::IniFormat);
+    file.remove("Categories");
+    file.remove("Silenced");
+    for (auto it = categories.begin(); it != categories.end(); ++it) {
+        file.setValue("Categories/"_L1 + asKey(it.key()), it.value());
+    }
+    for (auto it = silenced.begin(); it != silenced.end(); ++it) {
+        file.setValue("Silenced/"_L1 + asKey(it.key()), QStringList{QString::number(it->until), it->name});
+    }
 }
 
 static QString folder()
@@ -130,7 +170,7 @@ QJsonObject *Store::add(QJsonObject entry)
     m_entries.prepend(entry);
     // (what is open is never dropped for being old)
     for (int i = m_entries.size() - 1; m_entries.size() > Most && i > 0; --i) {
-        if (!isOpen(m_entries.at(i)) && m_entries.at(i).value("state"_L1).toString() != "ignored"_L1) {
+        if (!isOpen(m_entries.at(i)) && !isChosen(m_entries.at(i)) && m_entries.at(i).value("state"_L1).toString() != "ignored"_L1) {
             m_entries.removeAt(i);
         }
     }
@@ -155,7 +195,7 @@ bool Store::clear()
 {
     return m_entries.removeIf([](const QJsonObject &entry) {
         const QString state = entry.value("state"_L1).toString();
-        return !isOpen(entry) && state != "ignored"_L1 && state != "hushed"_L1;
+        return !isOpen(entry) && !isChosen(entry) && state != "ignored"_L1 && state != "hushed"_L1;
     }) > 0;
 }
 
@@ -163,6 +203,28 @@ bool Store::isOpen(const QJsonObject &entry)
 {
     const QString state = entry.value("state"_L1).toString();
     return state == "open"_L1 || state == "eased"_L1 || state == "unknown"_L1;
+}
+
+bool Store::isChosen(const QJsonObject &entry)
+{
+    return entry.value("pinned"_L1).toBool() || entry.contains("until"_L1);
+}
+
+int Store::count(QLatin1StringView field) const
+{
+    return std::ranges::count_if(m_entries, [&](const QJsonObject &entry) {
+        return entry.contains(field);
+    });
+}
+
+void Store::toFront(const QString &id)
+{
+    const auto it = std::ranges::find_if(m_entries, [&](const QJsonObject &entry) {
+        return entry.value("id"_L1).toString() == id;
+    });
+    if (it != m_entries.end()) {
+        std::rotate(m_entries.begin(), it, it + 1);
+    }
 }
 
 bool Store::anyOpen() const
@@ -185,7 +247,8 @@ bool Store::age(const Rules &rules, qint64 now)
     const qint64 oldest = now - rules.days * 86400000LL;
     changed |= m_entries.removeIf([&](const QJsonObject &entry) {
         const QString state = entry.value("state"_L1).toString();
-        return (state == "past"_L1 || state == "hushed"_L1) && entry.value("updated"_L1).toInteger() < oldest;
+        return (state == "past"_L1 || state == "hushed"_L1) && !isChosen(entry)
+            && qMax(entry.value("updated"_L1).toInteger(), entry.value("back"_L1).toInteger()) < oldest;
     }) > 0;
     return changed;
 }

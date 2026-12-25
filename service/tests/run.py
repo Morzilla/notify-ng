@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-# run.py PATH-OF-ng-notifyd: the service on a bus of its own, in a home of its own, with numbers of our own
+# run.py PATH-OF-ng-notifyd [PATH-OF-AN-EARLIER-ONE, to go back to it and forth]: the service on a bus of its own, in a home of its own, with numbers of our own
 import json, os, subprocess, sys, tempfile, time
 import dbus, dbus.mainloop.glib
 from gi.repository import GLib
@@ -16,9 +16,9 @@ def pump(seconds):
     loop = GLib.MainLoop(); GLib.timeout_add(int(seconds * 1000), loop.quit); loop.run()
 def put(name, text): open(T + "/n/" + name, "w").write(text)
 proc = None
-def start(real=False):
+def start(real=False, program=None):
     global proc
-    proc = subprocess.Popen([sys.argv[1]], env={k: v for k, v in env.items() if not (real and k == "NG_NOTIFY_TEST")})
+    proc = subprocess.Popen([program or sys.argv[1]], env={k: v for k, v in env.items() if not (real and k == "NG_NOTIFY_TEST")})
     for i in range(100):
         if conn.name_has_owner("org.ng.Notify1"): break
         time.sleep(0.05)
@@ -27,6 +27,9 @@ def stop(): proc.terminate(); proc.wait()
 n = bad = 0
 # ("hushed" ones are there only so that the panel hides what was told of them)
 def entries(**want): return [e for e in json.loads(s.List())["entries"] if all(e.get(k) == v for k, v in want.items()) and (e["state"] != "hushed" or "state" in want)]
+def putoff(which, until, words): return str(s.PutOff(which, dbus.Int64(int(until)), words))
+def silence(program, name, until): s.Silence(program, name, dbus.Int64(until))
+def rules(): return json.loads(s.List())["rules"]
 def check(what, ok, more=""):
     global n, bad
     n += 1; bad += not ok
@@ -114,6 +117,65 @@ try:
     try: s.Record("no"); check("nonsense refused", False)
     except dbus.DBusException: check("nonsense refused", True)
     s.Clear(); stop(); json.dump([dict(id="l%d" % i, group="file", state="past", updated=int(time.time() * 1000), title="z" * 40000) for i in range(480)], open(f, "w")); s = start(); check("a history of 18 MB is read", len(entries()) == 480, len(entries()))
+    # --- what he pins, puts off, silences and moves
+    clock = lambda seconds: put("clock", str(seconds)); now = lambda: int(time.time() * 1000)
+    chat = lambda key, title="Marta": record(key=key, group="chat", app="org.telegram.desktop", appName="Telegram", title=title, text="segretissimo", hint="im.received")
+    V = lambda v: dbus.String(v, variant_level=1); words = json.dumps(dict(title="Marta", text="segretissimo", urls=["file:///segreta.jpg"])); disk = lambda: open(f).read()
+    for p in ("clock", "inotify", "prepared-update"):
+        if os.path.exists(T + "/n/" + p): os.unlink(T + "/n/" + p)
+    put("inotify", "10 512"); put("battery", ""); put("disk", "home 100000000000 500000000000\n"); s.Refresh(); s.Clear()
+    check("not asked yet", rules()["keepChosen"] == "ask")
+    chat("p:1"); check("pinned by its key, without its words before he agreed", s.Pin("p:1", True, words) == "done" and entries(pinned=True)[0]["keys"] == ["p:1"] and "segret" not in disk() and "Marta" not in disk(), entries())
+    check("its hint is kept", entries(pinned=True)[0]["hint"] == "im.received")
+    s.SetRule("keepChosen", V("no")); putoff("p:1", now() + 3600000, words); check("he said no: no words", "segret" not in disk() and "kept" not in entries()[0]); putoff("p:1", 0, "")
+    s.SetRule("keepChosen", V("yes")); check("yes: nothing is written by that alone", "segret" not in disk()); s.Pin("p:1", True, words); e = entries(pinned=True)[0]
+    check("yes: the words are there", e["title"] == "Marta" and e["text"] == "segretissimo" and e["kept"] is True and "segreta.jpg" in disk(), e); check("... in a file of the user alone", oct(os.stat(f).st_mode & 0o777) == "0o600")
+    chat("p:1", "Marta R"); check("replaced by its program: still with its words", entries(pinned=True)[0]["title"] == "Marta R")
+    chat("p:2"); check("the others stay without", disk().count("segretissimo") == 1 and len(entries()) == 2)
+    s.Closed("p:1"); s.Closed("p:1"); check("closed (a reply does it too): the pinned one stays", len(entries(pinned=True)) == 1 and entries(pinned=True)[0]["count"] == 1, entries()); s.Clear(); check("Clear too leaves it", [bool(e.get("pinned")) for e in entries()] == [True], entries())
+    stop(); s = start(); check("and a restart", entries(pinned=True)[0]["text"] == "segretissimo"); s.SetRule("keepText", dbus.Boolean(False, variant_level=1)); check("the rule for all messages is another", "segretissimo" in disk())
+    i = entries(pinned=True)[0]["id"]; clock(20 * 86400); s.Refresh(); check("20 days later: still there", len(entries(pinned=True)) == 1); s.Pin(i, False, ""); check("not pinned any more: its words go from the disk", "segret" not in disk() and "pinned" not in disk() and len(entries()) == 1, disk()); s.Refresh(); check("... and it is as old as it is", entries() == [], entries()); clock(0)
+    chat("p:3"); s.Pin("p:3", True, words); s.SetRule("keepChosen", V("no")); check("he changed his mind: the words go, the pin stays", "segret" not in disk() and len(entries(pinned=True)) == 1); s.SetRule("keepChosen", V("yes")); s.Pin("p:3", True, words); s.Dismiss(entries(pinned=True)[0]["id"]); check("taken away: with its words", "segret" not in disk() and entries() == [], disk())
+    check("nothing to pin", s.Pin("p:3", True, words) == "gone" and putoff("nobody", now() + 5000, "") == "gone")
+    for i in range(22): record(key="n:%d" % i, group="system", app="x", title="Nota %d" % i, text="t")
+    check("twenty at most", [str(s.Pin("n:%d" % i, True, "")) for i in range(22)] == ["done"] * 20 + ["full"] * 2 and s.Pin("n:3", True, "") == "done")
+    for i in range(520): record(key="m:%d" % i, group="file", title="f%d" % i)
+    check("more than 500 others do not push them out", len(entries(pinned=True)) == 20 and len(entries()) == 500, len(entries())); [s.Pin("n:%d" % i, False, "") for i in range(20)]; s.Clear(); check("then Clear takes them", entries() == [])
+    # put off
+    chat("d:1"); record(key="d:2", group="system", app="vorta", title="Backup", text="finito"); check("a moment that is over", putoff("d:1", now() - 5, words) == "past")
+    t = now(); putoff("d:1", t + 2500, words); putoff("d:2", t + 3600000, ""); e = entries(app="org.telegram.desktop")[0]; check("put off: until when, with its words", e["until"] == t + 2500 and e["title"] == "Marta" and e["state"] == "past", e)
+    s.Closed("d:1"); s.Clear(); check("nothing takes it away meanwhile", len(entries()) == 2); record(key="d:3", group="system", app="vorta", title="Backup", text="finito"); check("the same told again is news of its own", len(entries(app="vorta")) == 2, entries(app="vorta"))
+    record(key="d:2", group="system", app="vorta", title="Backup", text="finito"); check("the panel tells the put off one again: it stays put off", len(entries(app="vorta")) == 2 and len([e for e in entries() if "until" in e]) == 2)
+    pump(0.3); heard.clear(); pump(2.6); e = entries(app="org.telegram.desktop")[0]; check("its time comes: told by itself", len(heard) == 1 and "until" not in e and e["ring"] is True and t + 2500 <= e["back"] < t + 3000, (len(heard), e)); check("... it is the latest", entries()[0]["id"] == e["id"])
+    check("said once", bool(s.Ring(e["id"])) and not s.Ring(e["id"]) and "ring" not in disk()); record(key="d:9", bell=e["id"], group="system", title="Marta", text="segretissimo"); x = entries(app="org.telegram.desktop")[0]; check("what says so is no entry of its own", len(entries()) == 3 and x["keys"] == ["d:9"] and x["bell"] == "d:9" and x["count"] == 1, x)
+    s.Closed("d:9"); check("closing that leaves the entry", len(entries(app="org.telegram.desktop")) == 1 and "bell" not in entries(app="org.telegram.desktop")[0]); putoff(e["id"], now() + 9e6, ""); putoff(e["id"], 0, ""); check("put off again and undone: as it was, with its words", entries(app="org.telegram.desktop")[0]["title"] == "Marta" and entries(app="org.telegram.desktop")[0]["back"] >= e["back"])
+    s.Dismiss(e["id"]); check("taken away after that: no words left", "segret" not in disk())
+    chat("d:4"); before = entries(app="org.telegram.desktop"); putoff("d:4", now() + 60000, words); putoff("d:4", 0, ""); check("undone at once: exactly as before", entries(app="org.telegram.desktop") == before and "segret" not in disk(), entries(app="org.telegram.desktop"))
+    stop(); clock(7200); s = start(); e = [e for e in entries(app="vorta") if e.get("ring")]; check("the computer was off at that time: at the next chance, once", len(e) == 1 and e[0]["title"] == "Backup", entries()); stop(); s = start(); check("still to be said after another restart", len([e for e in entries() if e.get("ring")]) == 1); s.Ring(e[0]["id"]); stop(); s = start(); check("said: not again", not any(e.get("ring") for e in entries()))
+    clock(0); putoff("d:3", now() + 3600000, ""); clock(-7200); s.Refresh(); check("the clock went back: not yet", "until" in [x for x in entries() if "d:3" in x["keys"]][0]); clock(3700); s.Refresh(); check("the clock went on: now", [x for x in entries() if "d:3" in x["keys"]][0]["ring"] is True); clock(0)
+    put("inotify", "480 512"); s.Refresh(); w = entries(watch="inotify")[0]; putoff(w["id"], now() + 3600000, ""); put("inotify", "99 1024"); s.Refresh(); e = entries(watch="inotify"); check("solved while it was put off: nothing to come back", "until" not in e[0] and e[0]["state"] in ("solved", "untilRestart"), e)
+    put("inotify", "980 1024"); s.Refresh(); putoff(entries(watch="inotify")[0]["id"], now() + 3600000, ""); clock(3700); s.Refresh(); e = entries(watch="inotify"); check("still open at its time: said", e[0].get("ring") is True, e); putoff(e[0]["id"], now() + 7200000, ""); put("inotify", "800 1024"); clock(7300); s.Refresh(); e = entries(watch="inotify"); check("better by then: only in the list", e[0]["state"] == "eased" and "ring" not in e[0] and "until" not in e[0], e); clock(0); put("inotify", "99 2048"); s.Refresh(); s.Clear()
+    # codes
+    record(key="c:1", group="system", app="org.kde.konsole", title="Accesso", text="Il tuo codice di accesso è 482 913", urls=["https://x.y/482913", "https://x.y/z"]); e = entries()[0]; check("a code is not written, the rest is", "482" not in disk() and e["text"] == "Il tuo codice di accesso è ••• •••" and e["urls"] == ["https://x.y/z"], e)
+    record(key="c:2", group="system", app="shop", title="Ordine", text="Il tuo ordine 482913 è partito"); check("the number of an order is", "482913" in disk())
+    record(key="c:3", group="chat", app="mail", title="Codice 771204"); s.Pin("c:3", True, json.dumps(dict(title="Codice 771204", text="Il codice è 771204"))); e = entries(app="mail")[0]; check("not even in a private one he keeps", "771204" not in disk() and e["kept"] and e["title"] == "Codice ••••••", e)
+    s.SetRule("keepText", dbus.Boolean(True, variant_level=1)); record(key="c:4", group="chat", app="t", title="Banca", text="OTP: 551204"); check("nor with the text of all messages kept", "551204" not in disk() and "Banca" in disk()); s.SetRule("keepText", dbus.Boolean(False, variant_level=1))
+    stop(); l = json.load(open(f)); l.append(dict(id="oldcode", group="system", state="past", updated=now(), title="x", text="Codice di verifica: 998877")); json.dump(l, open(f, "w")); s = start(); check("one an earlier version wrote goes", "998877" not in disk() and entries(id="oldcode")[0]["text"] == "Codice di verifica: ••••••")
+    # programs
+    rc = T + "/c/ngnotifyrc"; s.SetCategory("com.borgbase.Vorta", "", "jobs"); s.SetCategory("org.kde.konsole", "Finished", "calendar"); s.SetCategory("strano/nome, con = segni", "", "files"); said = json.loads(s.List())["categories"]; stop(); s = start()
+    check("corrections: kept over a restart", said == json.loads(s.List())["categories"] == {"com.borgbase.Vorta": "jobs", "org.kde.konsole|Finished": "calendar", "strano/nome, con = segni": "files"}, (said, open(rc).read()))
+    s.SetCategory("com.borgbase.Vorta", "", ""); check("undone", len(json.loads(s.List())["categories"]) == 2 and "Vorta" not in open(rc).read())
+    try: s.SetCategory("x", "", "no/good"); check("a category that is no word: refused", False)
+    except dbus.DBusException: check("a category that is no word: refused", True)
+    quiet = lambda: json.loads(s.List())["silenced"]; t = now(); silence("org.telegram.desktop", "Telegram", t + 1200); silence("vorta", "Vorta, il backup", t + 3600000); stop(); s = start(); check("silence: until when, also after a restart", {(q["program"], q["name"], q["until"]) for q in quiet()} == {("org.telegram.desktop", "Telegram", t + 1200), ("vorta", "Vorta, il backup", t + 3600000)}, quiet())
+    heard.clear(); pump(1.6); check("it ends by itself, and says so", len(heard) >= 1 and [q["program"] for q in heard[-1]["silenced"]] == ["vorta"] and "Telegram" not in open(rc).read(), heard[-1:]); silence("vorta", "", 0); check("ended by him", quiet() == [])
+    check("the rules are as he left them", rules()["days"] == 14 and rules()["keepSilent"] is False and "KeepChosen=yes" in open(rc).read(), rules())
+    s.SetRule("keepSilent", dbus.Boolean(True, variant_level=1)); s.Clear()
+    if len(sys.argv) > 2:
+        chat("o:1"); s.Pin("o:1", True, words); record(key="o:2", group="system", app="vorta", title="Backup", text="finito"); putoff("o:2", now() + 9e6, ""); silence("vorta", "Vorta", now() + 9000000); had = entries(); stop()
+        s = start(program=sys.argv[2]); check("an earlier version reads it", sorted(e["id"] for e in entries()) == sorted(e["id"] for e in had) and entries(pinned=True)[0]["title"] == "Marta", entries())
+        record(key="o:3", group="system", app="y", title="Nuova", text="x"); s.SetRule("days", dbus.Int32(14, variant_level=1)); stop(); s = start(); check("and back: nothing was lost", all(e in entries() for e in had) and len(entries()) == len(had) + 1 and len(quiet()) == 1 and rules()["keepChosen"] == "yes" and len(json.loads(s.List())["categories"]) == 2, (had, entries(), open(rc).read()))
+        stop(); s = start(program=sys.argv[2]); s.Clear(); s.Refresh(); check("cleared by the earlier one: no words are left", "segret" not in disk()); stop(); s = start(); s.Clear()
     # the real way of the batteries, with a pretend UPower (what else the watchers see is of this computer: read, not checked)
     mode = T + "/mode"; open(mode, "w").write("ok"); upower = subprocess.Popen([sys.executable, os.path.dirname(os.path.abspath(__file__)) + "/upower.py", env["DBUS_SESSION_BUS_ADDRESS"], mode])
     while not conn.name_has_owner("org.freedesktop.UPower"): time.sleep(0.05)
