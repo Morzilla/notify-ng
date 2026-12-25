@@ -25,7 +25,8 @@ with the sign of the kind (conversation, system, file), the days, the hours of t
 happened for three hours or more. What he has not seen yet and the latest entries are open already, as many as fit in the
 first look, three at least; the others are a line and open with a click. This is chosen when the column opens (`choose` in
 `ng/NgColumn.qml`). What comes later is open too, and does not move what he is reading: a button over the list says how many
-came. The signs over the list show one kind alone.
+came. The signs over the list show one kind alone, with what waits or goes on; what comes in a hidden kind has its popup and
+stays unread, and "clear" takes away only what is shown.
 
 ## Plasma's own applet
 

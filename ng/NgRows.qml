@@ -25,6 +25,10 @@ QtObject {
     // What came since he last looked and has no popup any more. (Plasma's model counts nothing as long as one is still active,
     // and a critical one can be that for days)
     property date lastRead
+    // the kind that the column shows alone, and what came meanwhile that is not in it (by its key): not seen, whatever was seen since
+    property string only
+    property var missed: ({})
+    onMissedChanged: Qt.callLater(number)
     property int fresh: 0
     // critical ones that nobody closed
     property int pressing: 0
@@ -35,7 +39,7 @@ QtObject {
         for (let i = 0; i < count; ++i) {
             const row = at(i);
             if (row && !row.isJob && !(row.isTransient && row.notifyRcName === "libnotificationmanager")) {
-                come += row.isOver && !row.isRead && row.when > lastRead.getTime() ? 1 : 0;
+                come += row.isOver && !row.isRead && (row.when > lastRead.getTime() || row.key in missed) ? 1 : 0;
                 wait += row.isPressing ? 1 : 0;
             }
         }
@@ -54,14 +58,14 @@ QtObject {
         return false;
     }
     function isShown(row): bool {
-        return (row.isJob || row.summary.length > 0) && !(row.isTransient && row.notifyRcName === "libnotificationmanager")
+        return (!only || row.group === only || row.isPressing || row.isRunning) && (row.isJob || row.summary.length > 0) && !(row.isTransient && row.notifyRcName === "libnotificationmanager")
             && !NgHistory.entries.some(e => (e.state === "ignored" || e.state === "hushed") && (e.keys ?? []).includes(row.key));
     }
     // What was in the column in front of him is read, also when "do not disturb" ends
     function see() {
         for (let i = 0; i < count; ++i) {
             const row = at(i);
-            if (row && !row.isJob && !row.isRead && isShown(row)) {
+            if (row && !row.isJob && !row.isRead && !(row.key in missed) && isShown(row)) {
                 row.model.read = true;
                 // (it came without a popup, and must not have one now. A critical one waits on)
                 if (row.wasAddedDuringInhibition && !row.isPressing && row.model.urgency !== NotificationManager.Notifications.CriticalUrgency) {

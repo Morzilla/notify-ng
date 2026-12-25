@@ -446,12 +446,23 @@ void Service::Closed(const QString &key)
 
 void Service::Dismiss(const QString &id)
 {
-    if (QJsonObject *entry = m_store.byId(id); entry && entry->value("state"_L1) != "ignored"_L1) {
-        if (Store::isOpen(*entry)) {
-            entry->insert("state"_L1, "ignored"_L1);
-        } else {
-            m_store.remove(id);
+    DismissAll({id});
+}
+
+void Service::DismissAll(const QStringList &ids)
+{
+    bool any = false;
+    for (const QString &id : ids) {
+        if (QJsonObject *entry = m_store.byId(id); entry && entry->value("state"_L1) != "ignored"_L1) {
+            if (Store::isOpen(*entry)) {
+                entry->insert("state"_L1, "ignored"_L1);
+            } else {
+                m_store.remove(id);
+            }
+            any = true;
         }
+    }
+    if (any) {
         changed();
     }
     rest();

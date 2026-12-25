@@ -20,6 +20,12 @@ Item {
     required property var entry
     required property Item page
     property bool opened: false
+    // no line of it is cut
+    property bool whole: false
+    readonly property bool long: opened && (words.truncated || title.truncated || whole)
+    // the picture beside the words: a file that is no picture, or who writes
+    readonly property bool small: opened && !!entry.picture && !entry.large
+    readonly property bool faced: opened && !!entry.face
     readonly property alias button: button
     // what is on the rail before it: { section, hour, gap }, nothing where the page says it already
     readonly property var mark: entry.mark ?? ({})
@@ -263,7 +269,7 @@ Item {
                         text: row.entry.title
                         font.weight: row.opened || row.entry.fresh ? Font.DemiBold : Font.Normal
                         wrapMode: row.opened ? Text.Wrap : Text.NoWrap
-                        maximumLineCount: row.opened ? 3 : 1
+                        maximumLineCount: !row.opened ? 1 : row.whole ? 20 : 3
                     }
                     // (closed, the first words of the rest)
                     NgLabel {
@@ -322,19 +328,19 @@ Item {
                     Layout.preferredHeight: NgLook.px(96)
                 }
                 RowLayout {
-                    visible: row.opened && (words.text.length > 0 || paper.visible || person.visible)
+                    visible: words.text.length > 0 || row.small || row.faced || row.long
                     Layout.rightMargin: NgLook.px(6)
                     spacing: NgLook.px(10)
                     NgPicture {
                         id: paper
-                        visible: row.opened && !!row.entry.picture && !row.entry.large
+                        visible: row.small
                         url: visible ? row.entry.picture : ""
                         Layout.preferredWidth: NgLook.px(48)
                         Layout.preferredHeight: NgLook.px(40)
                     }
                     NgFace {
                         id: person
-                        visible: row.opened && !!row.entry.face
+                        visible: row.faced
                         Layout.alignment: Qt.AlignTop
                         entry: row.entry
                         size: 32
@@ -343,20 +349,22 @@ Item {
                         spacing: 0
                         NgLabel {
                             id: words
-                            property bool whole: false
                             Layout.fillWidth: true
                             small: !row.entry.message
                             visible: text.length > 0
                             text: row.opened ? row.entry.sub ?? "" : ""
                             wrapMode: Text.Wrap
-                            maximumLineCount: whole ? 60 : 8
+                            maximumLineCount: row.whole ? 60 : 8
                         }
                         NgButton {
-                            visible: words.truncated || words.whole
+                            visible: row.long
                             bare: true
                             Layout.leftMargin: -NgLook.px(8)
-                            text: words.whole ? NgHistory.t("Less", "Meno") : NgHistory.t("The whole text", "Tutto il testo")
-                            onClicked: words.whole = !words.whole
+                            text: row.whole ? NgHistory.t("Less", "Meno") : NgHistory.t("The whole text", "Tutto il testo")
+                            onClicked: {
+                                row.page.keepStill(row);
+                                row.whole = !row.whole;
+                            }
                         }
                     }
                 }

@@ -25,6 +25,8 @@ Rectangle {
     readonly property bool holding: page.holds(card)
     readonly property alias over: hover.hovered
     readonly property alias replying: field.typing
+    // no line of it is cut
+    property bool whole: false
 
     implicitHeight: Math.max(NgLook.px(56), layout.implicitHeight + NgLook.px(hero ? 26 : 18))
     radius: NgLook.px(hero ? 22 : 19)
@@ -47,7 +49,7 @@ Rectangle {
         }
     }
     Accessible.role: Accessible.ListItem
-    Accessible.name: [entry.figure ? entry.figure + (entry.unit === "%" || !entry.unit ? entry.unit ?? "" : " " + entry.unit) : "", entry.title, entry.sub, entry.at ? NgHistory.spoken(entry.at) : ""].filter(Boolean).join(", ")
+    Accessible.name: [entry.wrong && !entry.figure ? NgHistory.t("Error", "Errore") : "", entry.figure ? entry.figure + (entry.unit === "%" || !entry.unit ? entry.unit ?? "" : " " + entry.unit) : "", entry.title, entry.sub, entry.at ? NgHistory.spoken(entry.at) : "", page.kindName(entry.group)].filter(Boolean).join(", ")
 
     HoverHandler {
         id: hover
@@ -114,38 +116,62 @@ Rectangle {
                         id: title
                         Layout.fillWidth: true
                         text: card.entry.title
+                        wrapMode: Text.Wrap
+                        maximumLineCount: card.whole ? 20 : 3
                         font.weight: Font.DemiBold
                         font.pixelSize: NgLook.px(card.hero ? 14 : 13)
                     }
-                    NgLabel {
-                        id: time
-                        small: true
-                        visible: !away.visible && text.length > 0
-                        text: card.entry.time ?? ""
-                    }
-                    T.AbstractButton {
-                        id: away
-                        visible: (card.over || card.holding) && !(card.entry.rows ?? []).some(row => row.isRunning)
-                        focusPolicy: Qt.TabFocus
-                        implicitWidth: NgLook.px(20)
-                        implicitHeight: NgLook.px(18)
-                        text: card.entry.open ? NgHistory.t("Ignore", "Ignora") : NgHistory.t("Remove", "Togli")
-                        Accessible.name: text
-                        onClicked: card.page.takeAway(card.entry)
-                        contentItem: Kirigami.Icon {
-                            source: "window-close-symbolic"
-                            isMask: true
-                            color: away.hovered || away.visualFocus ? NgLook.ink : NgLook.soft
+                    // (one place for both: with the pointer on it nothing wraps anew)
+                    Item {
+                        Layout.alignment: Qt.AlignTop
+                        implicitWidth: Math.max(time.implicitWidth, away.implicitWidth)
+                        implicitHeight: Math.max(time.implicitHeight, away.implicitHeight)
+                        NgLabel {
+                            id: time
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            small: true
+                            visible: !away.visible && text.length > 0
+                            text: card.entry.time ?? ""
                         }
+                        T.AbstractButton {
+                            id: away
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: (card.over || card.holding) && !(card.entry.rows ?? []).some(row => row.isRunning)
+                            focusPolicy: Qt.TabFocus
+                            implicitWidth: NgLook.px(20)
+                            implicitHeight: NgLook.px(18)
+                            text: card.entry.open ? NgHistory.t("Ignore", "Ignora") : NgHistory.t("Remove", "Togli")
+                            Accessible.name: text
+                            onClicked: card.page.takeAway(card.entry)
+                            contentItem: Kirigami.Icon {
+                                source: "window-close-symbolic"
+                                isMask: true
+                                color: away.hovered || away.visualFocus ? NgLook.ink : NgLook.soft
+                            }
+                    }
                     }
                 }
                 NgLabel {
+                    id: words
                     Layout.fillWidth: true
                     small: !card.entry.message
                     visible: text.length > 0
                     text: card.entry.sub ?? ""
                     wrapMode: Text.Wrap
-                    maximumLineCount: card.entry.message ? 4 : 2
+                    // (of a job it is the file it is at: another every moment)
+                    maximumLineCount: card.entry.running ? 2 : card.whole ? 60 : 8
+                }
+                NgButton {
+                    visible: !card.entry.running && (words.truncated || title.truncated || card.whole)
+                    bare: true
+                    Layout.leftMargin: -NgLook.px(8)
+                    text: card.whole ? NgHistory.t("Less", "Meno") : NgHistory.t("The whole text", "Tutto il testo")
+                    onClicked: {
+                        card.page.keepStill(card);
+                        card.whole = !card.whole;
+                    }
                 }
                 // (what does not fit beside the words goes under them)
                 Flow {

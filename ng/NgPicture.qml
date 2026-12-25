@@ -35,9 +35,12 @@ Item {
         source: maker.iconName || "document-symbolic"
         roundToIconSize: false
     }
+    // (between two steps of the screen it would come out over the rim)
+    readonly property real inset: NgLook.ratio % 1 === 0 ? 0 : 1 / NgLook.ratio
     KQuickControlsAddons.QImageItem {
         id: image
         anchors.fill: parent
+        anchors.margins: picture.inset
         visible: false
         layer.enabled: true
         image: maker.image
@@ -47,12 +50,14 @@ Item {
     Rectangle {
         id: shape
         anchors.fill: parent
+        anchors.margins: picture.inset
         radius: NgLook.px(11)
         visible: false
         layer.enabled: true
     }
     MultiEffect {
         anchors.fill: parent
+        anchors.margins: picture.inset
         visible: maker.hasPreview
         source: image
         maskEnabled: true

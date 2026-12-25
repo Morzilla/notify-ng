@@ -49,8 +49,19 @@ FocusScope {
     property var before: ({})
     property var news: ({})
     property var kinds: []
-    // how many came above what he is reading
-    property int above: 0
+    readonly property string onlyThese: t("only %1", "solo %1").arg(kindName(kind).toLowerCase())
+    // what is finished in the list as it is now: what "clear" takes away
+    property var finished: []
+    // what came above what he is reading, by its key
+    property var over: ({})
+    readonly property int above: Object.keys(over).length
+    // what came in a hidden kind while the column was open the last time: he has not seen it
+    property var late: ({})
+    // when each entry was, as it was made last, and the kinds of those he has missed
+    property var moments: ({})
+    property var hidden: ({})
+    // the last of the timeline that is shown: what comes does not push it out while he is at the list
+    property real oldest: Infinity
     property string note
     property int pastCount: 0
     // how many a page of the timeline has: more on a high screen
@@ -75,6 +86,8 @@ FocusScope {
             NgLook.around = page;
             since = rows.lastRead.getTime() || Date.now();
             openedAt = Date.now();
+            late = rows.missed;
+            rows.missed = {};
             choosing = true;
             NgHistory.refresh();
             rebuild();
@@ -84,14 +97,22 @@ FocusScope {
             aliases = {};
             kind = "";
             news = {};
-            above = 0;
+            over = {};
+            oldest = Infinity;
             keeping = false;
             trouble = "";
             slide.stop();
             anchor = null;
+            flick.room = 0;
             flick.contentY = 0;
             most = Qt.binding(() => pageful);
         }
+    }
+    // (what is not in the list is not seen: it has its popup)
+    Binding {
+        target: page.rows
+        property: "only"
+        value: page.shown ? page.kind : ""
     }
     Timer {
         interval: 5000
@@ -168,11 +189,11 @@ FocusScope {
     // What he has not seen yet, and the latest ones as long as they fit in what he sees first, three at least
     function choose(waiting, past) {
         const all = {};
-        let room = (flick.height > 0 ? flick.height : Screen.height * 0.8) - waiting.reduce((sum, entry) => sum + NgLook.px(entry.gauge ? 155 : 100), 0), more = true;
+        let room = (flick.height > 0 ? flick.height : Screen.height * 0.8) - waiting.reduce((sum, entry) => sum + Math.max(NgLook.px(entry.gauge ? 155 : 100), tall(entry)), 0), more = true;
         past.slice(0, pageful).forEach((entry, i) => {
             room -= tall(entry);
             more = more && (i < 3 || room > 0);
-            if (more || entry.at > since || drafts[entry.draft]) {
+            if (more || entry.fresh || drafts[entry.draft]) {
                 all[entry.key] = true;
             }
         });
@@ -191,7 +212,7 @@ FocusScope {
         repeat: true
         running: page.shown && here.gone > 0
         onTriggered: {
-            if (Date.now() - here.gone > 5 * 60000 && !page.keeping) {
+            if (Date.now() - here.gone > 5 * 60000 && !page.keeping && !page.holds(inside)) {
                 page.since = Math.max(page.since, here.gone);
                 here.gone = 0;
                 page.choosing = true;
@@ -229,10 +250,14 @@ FocusScope {
             entry.first = i === 0;
             entry.last = i === list.length - 1 && list.length === pastCount;
             entry.hour = NgHistory.clock(entry.at);
-            entry.fresh = entry.at > since;
+            entry.fresh = isFresh(entry);
             last = entry;
             section = its;
         });
+    }
+
+    function isFresh(entry): bool {
+        return entry.at > since || entry.keys.some(key => key in late);
     }
 
     // The same delegates stay for the same entries
@@ -276,24 +301,28 @@ FocusScope {
         anchor = item;
         anchorAt = item ? item.mapToItem(inside, 0, 0).y - flick.contentY : 0;
     }
-    // the entry he is at (the pointer, the keyboard, a half written answer), or the first in sight when he has scrolled
-    function pick(wanted): Item {
+    // the entry he is at (the pointer, the keyboard, a half written answer), or the first in sight when he has scrolled. One that is
+    // told again goes up to the top, and is not followed there. @p stay: when each entry is now, "now" for what waits
+    function pick(stay): Item {
         const all = [];
         for (const items of [nowItems, pastItems]) {
             for (let i = 0; i < items.count; ++i) {
                 const item = items.itemAt(i);
-                if (item && wanted.includes(item.key)) {
+                if (item && item.key in stay && stay[item.key] === (items === nowItems ? "now" : byKey[item.key]?.at)) {
                     all.push(item);
                 }
             }
         }
         const top = item => item.mapToItem(inside, 0, 0).y;
-        return all.find(item => item.typing) ?? all.find(item => item.held) ?? (flick.contentY > NgLook.px(8) ? all.find(item => top(item) + item.height > flick.contentY) : null) ?? null;
+        return all.find(item => item.typing) ?? all.find(item => item.held || holds(item)) ?? (flick.contentY > NgLook.px(8) ? all.find(item => top(item) + item.height > flick.contentY + NgLook.px(20)) : null) ?? null;
     }
     function settle() {
         if (anchor && shown) {
+            const to = Math.max(0, anchor.mapToItem(inside, 0, 0).y - anchorAt);
             settling = true;
-            flick.contentY = Math.max(0, anchor.mapToItem(inside, 0, 0).y - anchorAt);
+            // (a short list has nothing below to scroll to: there is room for it all the same)
+            flick.room = to > 0 ? to + flick.height : 0;
+            flick.contentY = to;
             settling = false;
         }
     }
@@ -538,6 +567,7 @@ FocusScope {
             // (a memory is written out only when it is shown, below: there can be hundreds)
             const entry = e.watch ? showThing(e) : mine.length > 0 ? showRow(mine[mine.length - 1], e) : { group: e.group, open: false, live: false, at: e.updated, past: e, rows: [], buttons: [] };
             entry.rows = mine;
+            entry.keys = e.keys ?? [];
             entry.key = aliases[e.id] ?? e.id;
             if (shown && entry.key === e.id && !(e.id in byKey)) {
                 const own = mine.map(row => "r:" + row.key).find(key => key in byKey);
@@ -550,38 +580,62 @@ FocusScope {
         for (const row of live.values()) {
             const entry = showRow(row, null);
             entry.key = "r:" + row.key;
+            entry.keys = [row.key];
             all.push(entry);
         }
+        // (while he writes in it, it stays where it is: it goes up when he is done)
+        const writing = shown ? stops().find(item => item.typing)?.entry : null;
+        for (const entry of all) {
+            if (entry.key === writing?.key && !entry.open && !writing.open) {
+                entry.at = writing.at;
+            }
+        }
+        const now = {};
+        all.forEach(entry => now[entry.key] = entry.at);
+        moments = now;
 
         kinds = ["chat", "system", "file"].filter(kind => all.some(entry => entry.group === kind));
         if (kind && !kinds.includes(kind)) {
             setKind("");
         }
-        // (what begins to wait for him while one kind is shown alone is there all the same)
-        const seen = entry => !kind || entry.group === kind || (entry.open && !(entry.key in before));
-        const missed = {};
+        // (what waits for him or goes on is there also while one kind is shown alone)
+        const seen = entry => !kind || entry.group === kind || entry.open;
+        const missed = {}, unread = {}, out = {};
         for (const entry of all) {
-            if (!seen(entry) && !(entry.key in before)) {
+            if (!seen(entry) && !(entry.at <= before[entry.key])) {
                 missed[entry.group] = true;
+                out[entry.key] = entry.group;
+                entry.keys.forEach(key => unread[key] = true);
             }
         }
         news = missed;
+        hidden = out;
+        if (shown) {
+            rows.missed = unread;
+        }
         const waiting = all.filter(entry => entry.open && seen(entry)).sort((a, b) => ((b.wrong ? 1 : 0) - (a.wrong ? 1 : 0)) || b.at - a.at);
         let past = all.filter(entry => !entry.open && seen(entry)).sort((a, b) => b.at - a.at);
         pastCount = past.length;
+        const stay = {};
+        past.forEach(entry => stay[entry.key] = entry.at);
+        waiting.forEach(entry => stay[entry.key] = "now");
+        const reading = shown ? pick(stay) : null;
+        past = past.slice(0, Math.max(most, reading ? past.filter(entry => entry.at >= oldest).length : 0));
+        oldest = past.length > 0 ? past[past.length - 1].at : Infinity;
         // (a memory is written out only when it is shown)
-        past = past.slice(0, most).map(entry => entry.past ? Object.assign(showPast(entry.past), { key: entry.key }) : entry);
+        past = past.map(entry => entry.past ? Object.assign(showPast(entry.past), { key: entry.key, keys: entry.keys }) : entry);
         place(past, waiting.length > 0);
         if (choosing) {
             choose(waiting, past);
             // (at the login the service may not have answered yet)
-            choosing = past.length === 0 && Date.now() - openedAt < 3000;
+            choosing = NgHistory.entries.length === 0 && Date.now() - openedAt < 3000;
         }
 
         const known = {}, come = {};
         for (const entry of waiting.concat(past)) {
             known[entry.key] = entry;
-            if (shown && !(entry.key in wide) && entry.at > openedAt) {
+            // (what waited in front of him was open too)
+            if (shown && !(entry.key in wide) && (entry.at > openedAt || (byKey[entry.key]?.open && !entry.open))) {
                 come[entry.key] = true;
             }
         }
@@ -589,9 +643,18 @@ FocusScope {
             wide = Object.assign({}, wide, come);
         }
         const order = waiting.concat(past).map(entry => entry.key);
-        const still = shown ? pick(order) : null, at = still ? order.indexOf(still.key) : -1;
-        above += order.slice(0, Math.max(0, at)).filter(key => key in come && !(key in byKey)).length;
-        keepStill(still);
+        // (told again it is news too)
+        const at = reading ? order.indexOf(reading.key) : -1, came = {};
+        order.slice(0, Math.max(0, at)).forEach(key => {
+            if (key in over || (known[key].at > openedAt && (!(key in byKey) || (!known[key].open && known[key].at > byKey[key].at)))) {
+                came[key] = true;
+            }
+        });
+        over = came;
+        keepStill(at >= 0 ? reading : null);
+        if (at < 0) {
+            flick.room = 0;
+        }
         byKey = known;
         sync(nowList, waiting.map(entry => entry.key));
         sync(pastList, past.map(entry => entry.key));
@@ -599,22 +662,49 @@ FocusScope {
         const going = waiting.filter(entry => entry.rows.some(row => row.isRunning)).length, toSee = waiting.length - going, unseen = past.filter(entry => entry.fresh).length;
         note = waiting.length > 0 ? [toSee > 0 ? t("%1 to look at", "%1 da vedere").arg(toSee) : "", going > 0 ? t("%1 in progress", "%1 in corso").arg(going) : ""].filter(Boolean).join(", ")
             : unseen > 0 ? fresh(unseen) : "";
-        // (the same measure as NgRows.clear)
-        clearable = all.filter(entry => !entry.open && (entry.rows.length === 0 || entry.solved || entry.rows.some(row => row.isOver))).length;
+        // (the same measure as NgRows.clear, for the kind that is shown)
+        finished = all.filter(entry => !entry.open && seen(entry) && (entry.rows.length === 0 || entry.solved || entry.rows.some(row => row.isOver)));
+        clearable = finished.length;
         silent = hushed;
         look();
     }
+    // What is over goes; of one kind alone when only that is shown, as he does not see the others
+    function clear() {
+        if (!kind) {
+            rows.clear();
+            return;
+        }
+        const ids = [];
+        for (const entry of finished) {
+            // (told again a moment ago: its popup is still there)
+            if (!entry.solved && entry.rows.some(row => !row.isOver)) {
+                continue;
+            }
+            entry.rows.slice().forEach(row => rows.close(row));
+            const id = entry.id || entry.past?.id;
+            if (id) {
+                ids.push(id);
+            }
+        }
+        NgHistory.dismissAll(ids);
+    }
     // one kind alone, or all of them
     function setKind(which: string) {
-        const all = {};
-        for (const e of NgHistory.entries) {
-            all[aliases[e.id] ?? e.id] = true;
+        // (what he has missed so far stays missed until its kind is shown)
+        const all = Object.assign({}, moments);
+        for (const key in hidden) {
+            if (hidden[key] !== which) {
+                delete all[key];
+            }
         }
-        before = Object.assign(all, byKey);
+        before = all;
         kind = which;
     }
     function show(which: string) {
         setKind(which);
+        anchor = null;
+        oldest = Infinity;
+        flick.room = 0;
         flick.contentY = 0;
         most = Qt.binding(() => pageful);
         rebuild();
@@ -798,6 +888,7 @@ FocusScope {
         height: NgLook.px(30)
         spacing: NgLook.px(8)
         NgLabel {
+            id: mark
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
             text: page.reading
@@ -807,11 +898,23 @@ FocusScope {
         }
         // What came above what he is reading does not move it: it is said here
         NgButton {
+            id: up
             visible: page.above > 0
             implicitHeight: NgLook.px(26)
             symbol: "go-up-symbolic"
             strong: true
-            text: page.fresh(page.above)
+            // (the number alone where a long day would be cut)
+            readonly property string full: page.fresh(page.above)
+            text: Math.ceil(mark.implicitWidth) + Math.ceil(upWords.advanceWidth) + 2 + around + (kinder.visible ? kinder.implicitWidth + strip.spacing : 0) + 2 * strip.spacing > strip.width ? String(page.above) : full
+            Accessible.name: full
+            hint: text === full ? "" : full
+            TextMetrics {
+                id: upWords
+                font.family: NgLook.family
+                font.pixelSize: NgLook.px(12.5)
+                font.weight: Font.DemiBold
+                text: up.full
+            }
             onClicked: {
                 page.anchor = null;
                 slide.to = 0;
@@ -822,7 +925,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             small: true
-            text: page.above > 0 ? "" : page.kind ? page.t("only %1", "solo %1").arg(page.kindName(page.kind).toLowerCase()) : page.readingNow || flick.contentY < 1 ? page.note : ""
+            text: page.above > 0 ? "" : page.kind ? page.onlyThese : page.readingNow || flick.contentY < 1 ? page.note : ""
         }
         NgKinds {
             id: kinder
@@ -847,7 +950,8 @@ FocusScope {
             bottomMargin: NgLook.px(8)
         }
         contentWidth: width
-        contentHeight: inside.height
+        property real room: 0
+        contentHeight: Math.max(inside.height, room)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         Kirigami.WheelHandler {
@@ -858,11 +962,14 @@ FocusScope {
             // (he scrolls: from here on it is there that it stays)
             if (!page.settling) {
                 page.keepStill(page.anchor);
+                if (room > 0) {
+                    room = contentY > 0 ? contentY + height : 0;
+                }
             }
             page.look();
             // (he sees them now)
             if (contentY <= Math.max(0, timeline.y - NgLook.px(8))) {
-                page.above = 0;
+                page.over = {};
             }
         }
         // (always there when the list goes on: cut between two entries it looks complete)
@@ -958,6 +1065,7 @@ FocusScope {
                         bare: true
                         text: unshown > 0 ? page.t("%1 more", unshown === 1 ? "Un’altra" : "Altre %1").replace("%1", unshown) : page.t("Show fewer", "Mostra meno")
                         onClicked: {
+                            page.oldest = Infinity;
                             page.most = unshown > 0 ? page.most + 30 : Qt.binding(() => page.pageful);
                             page.rebuild();
                         }

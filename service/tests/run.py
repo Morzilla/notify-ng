@@ -110,6 +110,7 @@ try:
     t = time.time()
     for i in range(600): record(key="b:%d" % i, group="file", title="f%d" % i)
     t = time.time() - t; check("at most 500", len(entries()) == 500, len(entries())); print("     600 records in %.2f s" % t)
+    ids = [e["id"] for e in entries()]; told = len(heard); s.DismissAll(ids[:300]); check("many taken away at once", [e["id"] for e in entries()] == ids[300:]); pump(0.5); check("told in one go", len(heard) - told <= 2, len(heard) - told); s.DismissAll(dbus.Array(["none"], signature="s")); check("one that is not there: nothing", len(entries()) == 200)
     try: s.Record("no"); check("nonsense refused", False)
     except dbus.DBusException: check("nonsense refused", True)
     s.Clear(); stop(); json.dump([dict(id="l%d" % i, group="file", state="past", updated=int(time.time() * 1000), title="z" * 40000) for i in range(480)], open(f, "w")); s = start(); check("a history of 18 MB is read", len(entries()) == 480, len(entries()))

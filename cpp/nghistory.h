@@ -46,6 +46,7 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void act(const QString &id, const QString &action);
     Q_INVOKABLE void dismiss(const QString &id);
+    Q_INVOKABLE void dismissAll(const QStringList &ids);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void setRule(const QString &name, const QVariant &value);
 

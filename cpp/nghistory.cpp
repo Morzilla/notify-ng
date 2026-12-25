@@ -172,6 +172,11 @@ void NgHistory::dismiss(const QString &id)
     send(u"Dismiss"_s, {id});
 }
 
+void NgHistory::dismissAll(const QStringList &ids)
+{
+    send(u"DismissAll"_s, {ids});
+}
+
 void NgHistory::clear()
 {
     send(u"Clear"_s);

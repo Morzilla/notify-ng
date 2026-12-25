@@ -125,9 +125,9 @@ FocusScope {
                 visible: column.clearable > 0 && !column.keeping
                 symbol: "edit-clear-history-symbolic"
                 // (what still waits for him stays)
-                text: NgHistory.t("Clear what is over", "Togli quello che è finito")
+                text: NgHistory.t("Clear what is over", "Togli quello che è finito") + (column.kind ? ", " + column.onlyThese : "")
                 onClicked: {
-                    sheet.rows.clear();
+                    column.clear();
                     column.enter(false);
                 }
             }

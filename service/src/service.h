@@ -21,6 +21,7 @@
  *   Closed(s key)          the user closed it: it is not kept (one of several told as one entry: one less)
  *   Act(s id, s action) -> s   "raise": the limit of an entry, with the administrator's password. "done", "cancelled" or "failed: why"
  *   Dismiss(s id)          take an entry away; one still open is not told again until it went well once
+ *   DismissAll(as ids)     the same for many at once
  *   Clear()                everything but what is open
  *   SetRule(s name, v)     days, solvedHours, keepText, keepSilent
  *   signal Changed(s)      what List() says, after a change
@@ -40,6 +41,7 @@ public Q_SLOTS:
     void Closed(const QString &key);
     QString Act(const QString &id, const QString &action);
     void Dismiss(const QString &id);
+    void DismissAll(const QStringList &ids);
     void Clear();
     void SetRule(const QString &name, const QDBusVariant &value);
 
