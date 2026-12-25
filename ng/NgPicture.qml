@@ -16,6 +16,11 @@ Item {
     id: picture
 
     property url url
+    // Read from the picture itself, in a thread and no larger than it is shown: one of the clipboard must not leave a preview on the disk
+    property bool direct: false
+    // a recording
+    property bool video: false
+    readonly property bool shows: direct ? plain.status === Image.Ready : maker.hasPreview
 
     Rectangle {
         anchors.fill: parent
@@ -24,15 +29,15 @@ Item {
     }
     Thumbnailer {
         id: maker
-        url: picture.url
+        url: picture.direct ? "" : picture.url
         size: Qt.size(192 * Screen.devicePixelRatio, 192 * Screen.devicePixelRatio)
     }
     Kirigami.Icon {
         anchors.centerIn: parent
         width: Math.min(parent.width, parent.height) * 0.62
         height: width
-        visible: !maker.hasPreview
-        source: maker.iconName || "document-symbolic"
+        visible: picture.direct ? plain.status === Image.Error : !maker.hasPreview
+        source: picture.direct ? "image-x-generic-symbolic" : maker.iconName || "document-symbolic"
         roundToIconSize: false
     }
     // (between two steps of the screen it would come out over the rim)
@@ -42,10 +47,23 @@ Item {
         anchors.fill: parent
         anchors.margins: picture.inset
         visible: false
-        layer.enabled: true
+        layer.enabled: !picture.direct
         image: maker.image
         fillMode: KQuickControlsAddons.QImageItem.PreserveAspectCrop
         smooth: true
+    }
+    Image {
+        id: plain
+        anchors.fill: parent
+        anchors.margins: picture.inset
+        visible: false
+        layer.enabled: picture.direct
+        source: picture.direct ? picture.url : ""
+        asynchronous: true
+        // (in steps: while something grows it is not read again and again)
+        sourceSize: Qt.size(64 * Math.ceil(width * NgLook.ratio / 64), 64 * Math.ceil(height * NgLook.ratio / 64))
+        fillMode: Image.PreserveAspectCrop
+        retainWhileLoading: true
     }
     Rectangle {
         id: shape
@@ -58,12 +76,31 @@ Item {
     MultiEffect {
         anchors.fill: parent
         anchors.margins: picture.inset
-        visible: maker.hasPreview
-        source: image
+        visible: picture.shows
+        source: picture.direct ? plain : image
         maskEnabled: true
         maskSource: shape
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1
+    }
+    Rectangle {
+        anchors.centerIn: parent
+        width: Math.min(NgLook.px(44), 0.6 * Math.min(parent.width, parent.height))
+        height: width
+        radius: width / 2
+        visible: picture.video && picture.shows
+        color: Qt.rgba(0.04, 0.06, 0.12, 0.62)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.5)
+        Kirigami.Icon {
+            anchors.centerIn: parent
+            width: parent.width * 0.5
+            height: width
+            source: "media-playback-start-symbolic"
+            isMask: true
+            color: "white"
+            roundToIconSize: false
+        }
     }
     Rectangle {
         anchors.fill: parent

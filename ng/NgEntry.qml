@@ -186,8 +186,8 @@ Item {
         Accessible.role: Accessible.ListItem
         Accessible.name: [row.entry.fresh ? NgHistory.t("New", "Nuova") : "", row.entry.solved ? NgHistory.t("Solved", "Risolto") : row.entry.wrong ? NgHistory.t("Error", "Errore") : "", row.entry.title, row.entry.sub,
             (row.entry.count ?? 1) > 1 ? times.text : "", NgHistory.spoken(row.entry.at ?? 0), row.page.kindName(row.entry.group)].filter(Boolean).join(", ")
-        Accessible.description: row.opened ? NgHistory.t("Open", "Aperta") : NgHistory.t("Closed", "Chiusa")
-        onClicked: row.page.toggle(row)
+        Accessible.description: row.entry.capture ? NgHistory.t("Enter shows the captures", "Invio mostra le catture") : row.opened ? NgHistory.t("Open", "Aperta") : NgHistory.t("Closed", "Chiusa")
+        onClicked: row.entry.capture ? row.page.browse(row) : row.page.toggle(row)
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
         Keys.onPressed: event => {
@@ -320,12 +320,49 @@ Item {
                         }
                     }
                 }
-                NgPicture {
+                RowLayout {
+                    id: pictures
                     visible: row.opened && !!row.entry.picture && !!row.entry.large
-                    url: visible ? row.entry.picture : ""
                     Layout.fillWidth: true
                     Layout.rightMargin: NgLook.px(6)
-                    Layout.preferredHeight: NgLook.px(96)
+                    spacing: NgLook.px(6)
+                    // the captures told with this one
+                    readonly property var others: row.opened ? (row.entry.shots ?? []).slice(1) : []
+                    NgPicture {
+                        url: pictures.visible ? row.entry.picture : ""
+                        direct: !!row.entry.direct
+                        video: !!row.entry.video
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: NgLook.px(96)
+                    }
+                    Column {
+                        visible: pictures.others.length > 0
+                        spacing: pictures.spacing
+                        Repeater {
+                            model: Math.min(2, pictures.others.length)
+                            delegate: NgPicture {
+                                id: other
+                                required property int index
+                                readonly property int more: index === 1 ? pictures.others.length - 2 : 0
+                                width: NgLook.px(72)
+                                height: pictures.others.length > 1 ? (NgLook.px(96) - pictures.spacing) / 2 : NgLook.px(96)
+                                direct: !!pictures.others[index]?.uuid
+                                url: pictures.others[index]?.url ?? ""
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: other.more > 0
+                                    radius: NgLook.px(11)
+                                    color: Qt.rgba(0.04, 0.06, 0.12, 0.66)
+                                    NgLabel {
+                                        anchors.centerIn: parent
+                                        color: "white"
+                                        font.weight: Font.DemiBold
+                                        text: "+" + other.more
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 RowLayout {
                     visible: words.text.length > 0 || row.small || row.faced || row.long

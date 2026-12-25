@@ -322,8 +322,54 @@ static void tie(QJsonObject &entry, const QString &key)
     entry.insert("keys"_L1, keys);
 }
 
+// A capture of Spectacle's: the same words tell of different pictures, so each keeps its moment, by which its picture is found
+static bool isCapture(const QJsonObject &entry)
+{
+    return entry.value("rc"_L1) == "spectacle"_L1 && entry.value("event"_L1) == "newScreenshotSaved"_L1;
+}
+
+// The moments of an entry of @p count captures. (Told before the moments were kept: the first and the last are known)
+static QJsonArray shotsOf(const QJsonObject &entry, int count)
+{
+    QJsonArray shots = entry.value("shots"_L1).toArray();
+    if (shots.isEmpty() && count > 0) {
+        if (count > 1) {
+            shots.append(QJsonObject{{"t"_L1, entry.value("created"_L1)}});
+        }
+        shots.append(QJsonObject{{"t"_L1, entry.value("updated"_L1)}});
+    }
+    return shots;
+}
+
+static void keepShot(QJsonObject &entry, const QJsonObject &before, const QString &key, qint64 at)
+{
+    QJsonArray shots = shotsOf(before, entry.value("count"_L1).toInt(1) - 1);
+    const QJsonObject shot{{"k"_L1, key}, {"t"_L1, at}};
+    for (qsizetype i = 0; i < shots.size(); ++i) {
+        // (or the last of an older version, told again)
+        if (shots.at(i)["k"_L1] == key || (shots.at(i)["k"_L1].isUndefined() && shots.at(i)["t"_L1].toInteger() == at)) {
+            shots.replace(i, shot);
+            entry.insert("shots"_L1, shots);
+            return;
+        }
+    }
+    shots.append(shot);
+    while (shots.size() > Store::MostShots) {
+        shots.removeFirst();
+    }
+    entry.insert("shots"_L1, shots);
+}
+
 static void untie(QJsonObject &entry, const QString &key)
 {
+    if (QJsonArray shots = entry.value("shots"_L1).toArray(); !shots.isEmpty()) {
+        for (qsizetype i = shots.size() - 1; i >= 0; --i) {
+            if (shots.at(i)["k"_L1] == key) {
+                shots.removeAt(i);
+            }
+        }
+        entry.insert("shots"_L1, shots);
+    }
     QJsonArray keys = entry.value("keys"_L1).toArray();
     for (qsizetype i = keys.size() - 1; i >= 0; --i) {
         if (keys.at(i).toString() == key) {
@@ -425,6 +471,9 @@ void Service::record(const QJsonObject &said)
         entry->insert(it.key(), it.value());
     }
     entry->insert("updated"_L1, created);
+    if (isCapture(*entry) && group == "system"_L1) {
+        keepShot(*entry, before, key, created);
+    }
     if (*entry != before) {
         changed();
     }
@@ -466,6 +515,40 @@ void Service::DismissAll(const QStringList &ids)
         changed();
     }
     rest();
+}
+
+void Service::Drop(const QString &id, qlonglong at)
+{
+    rest();
+    QJsonObject *entry = m_store.byId(id);
+    if (!entry || entry->contains("watch"_L1)) {
+        return;
+    }
+    const int count = entry->value("count"_L1).toInt(1);
+    QJsonArray shots = shotsOf(*entry, count), keys = entry->value("keys"_L1).toArray();
+    for (qsizetype i = 0; i < shots.size(); ++i) {
+        if (shots.at(i)["t"_L1].toInteger() == at) {
+            const QString key = shots.at(i)["k"_L1].toString();
+            shots.removeAt(i);
+            for (qsizetype j = keys.size() - 1; j >= 0; --j) {
+                if (keys.at(j).toString() == key) {
+                    keys.removeAt(j);
+                }
+            }
+            break;
+        }
+    }
+    entry->insert("shots"_L1, shots);
+    entry->insert("keys"_L1, keys);
+    entry->insert("count"_L1, count - 1);
+    // (without the latest it is as old as the one before)
+    if (shots.size() == count - 1 && !shots.isEmpty()) {
+        entry->insert("updated"_L1, shots.last()["t"_L1]);
+    }
+    if (count <= 1) {
+        m_store.remove(id);
+    }
+    changed();
 }
 
 void Service::Clear()

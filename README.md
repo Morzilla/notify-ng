@@ -28,6 +28,14 @@ first look, three at least; the others are a line and open with a click. This is
 came. The signs over the list show one kind alone, with what waits or goes on; what comes in a hidden kind has its popup and
 stays unread, and "clear" takes away only what is shown.
 
+### The captures
+
+A click on what Spectacle told opens its captures in the column (`ng/NgShots.qml`). `ng/NgCaptures.qml` finds the picture of
+each: the file it was saved to, or for the clipboard the one that came into Klipper's history, as Spectacle puts them there,
+within four seconds of the notification. ng-notifyd keeps when each repeat was (`shots`). For what an older version merged into
+one entry it is what Spectacle put there in between, which is less certain. `cpp/ngclips.*` reads Klipper's own database, open in
+the same process, only while Klipper is there; no copies are kept. "Save" writes into Spectacle's folder and never over a file.
+
 ## Plasma's own applet
 
 In one plasmashell there is one notification server, that of Plasma's library, whichever applet shows it. What would be there

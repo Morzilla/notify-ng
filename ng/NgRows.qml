@@ -211,6 +211,8 @@ QtObject {
             required property bool expired
             required property var hints
             readonly property bool isTransient: !!model.transient
+            // which of its events its program says it is
+            readonly property string event: String((hints ?? {})["x-kde-eventId"] ?? "")
             readonly property bool isJob: type === NotificationManager.Notifications.JobType
             readonly property bool isRunning: isJob && jobState !== NotificationManager.Notifications.JobStateStopped
             // (as Plasma's own "clear" sees it)
@@ -249,7 +251,7 @@ QtObject {
                     return;
                 }
                 NgHistory.record({
-                    key: key, group: group, app: desktopEntry, rc: notifyRcName, event: String((hints ?? {})["x-kde-eventId"] ?? ""),
+                    key: key, group: group, app: desktopEntry, rc: notifyRcName, event: event,
                     appName: applicationName, icon: applicationIconName, title: (summary || applicationName).slice(0, 300),
                     text: isJob ? (jobError ? (jobDetails?.text ?? "") : "") : plain.slice(0, 2000),
                     urls: files.slice(0, 20).map(url => url.toString()), created: when, silent: wasAddedDuringInhibition, failed: isJob && jobError !== 0,

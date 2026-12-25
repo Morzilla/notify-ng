@@ -46,7 +46,9 @@ FocusScope {
     }
 
     Keys.onEscapePressed: {
-        if (column.keeping) {
+        if (column.browsing) {
+            column.browsing = false;
+        } else if (column.keeping) {
             column.keeping = false;
         } else {
             closeRequested();
@@ -122,7 +124,7 @@ FocusScope {
             NgButton {
                 round: true
                 bare: true
-                visible: column.clearable > 0 && !column.keeping
+                visible: column.clearable > 0 && !column.aside
                 symbol: "edit-clear-history-symbolic"
                 // (what still waits for him stays)
                 text: NgHistory.t("Clear what is over", "Togli quello che è finito") + (column.kind ? ", " + column.onlyThese : "")
