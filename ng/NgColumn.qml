@@ -529,7 +529,7 @@ FocusScope {
     function showPast(e): var {
         const urls = (e.urls ?? []).filter(url => NgHistory.exists(url));
         const entry = {
-            id: e.id, group: e.group, live: false, open: false, count: e.count, at: e.updated, time: NgHistory.when(e.updated), rows: [], icon: e.icon,
+            id: e.id, group: e.group, live: false, open: false, count: e.count, at: Math.max(e.updated, e.back ?? 0), time: NgHistory.when(Math.max(e.updated, e.back ?? 0)), rows: [], icon: e.icon,
             wrong: !!e.failed, title: e.title || (e.group === "chat" ? t("Message on %1", "Messaggio su %1").arg(e.appName || "") : e.appName || t("Notification", "Notifica")), sub: e.text ?? "", buttons: []
         };
         if (e.group === "file") {
@@ -566,8 +566,17 @@ FocusScope {
                 continue;
             }
             // (a memory is written out only when it is shown, below: there can be hundreds)
-            const entry = e.watch ? showThing(e) : mine.length > 0 ? showRow(mine[mine.length - 1], e) : { group: e.group, open: false, live: false, at: e.updated, past: e, rows: [], buttons: [] };
+            // (what only says that it is back has not its words, nor its buttons)
+            const its = mine.filter(row => !row.returned);
+            const entry = e.watch ? showThing(e) : its.length > 0 ? showRow(its[its.length - 1], e) : { group: e.group, open: false, live: false, at: e.updated, past: e, rows: [], buttons: [] };
             entry.rows = mine;
+            // (put off, and back: its place is when it came back)
+            if (e.back > entry.at) {
+                entry.at = e.back;
+                entry.time = NgHistory.when(e.back);
+            }
+            // (pinned or put off: "clear" is not for it)
+            entry.chosen = rows.isChosen(e);
             entry.keys = e.keys ?? [];
             entry.key = aliases[e.id] ?? e.id;
             if (shown && entry.key === e.id && !(e.id in byKey)) {
@@ -664,7 +673,7 @@ FocusScope {
         note = waiting.length > 0 ? [toSee > 0 ? t("%1 to look at", "%1 da vedere").arg(toSee) : "", going > 0 ? t("%1 in progress", "%1 in corso").arg(going) : ""].filter(Boolean).join(", ")
             : unseen > 0 ? fresh(unseen) : "";
         // (the same measure as NgRows.clear, for the kind that is shown)
-        finished = all.filter(entry => !entry.open && seen(entry) && (entry.rows.length === 0 || entry.solved || entry.rows.some(row => row.isOver)));
+        finished = all.filter(entry => !entry.open && !entry.chosen && seen(entry) && (entry.rows.length === 0 || entry.solved || entry.rows.some(row => row.isOver)));
         clearable = finished.length;
         silent = hushed;
         look();
