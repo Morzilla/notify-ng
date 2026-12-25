@@ -10,7 +10,7 @@ import QtQuick
 import QtQuick.Effects
 import org.kde.kirigami as Kirigami
 import org.kde.kquickcontrolsaddons as KQuickControlsAddons
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 Item {
     id: picture

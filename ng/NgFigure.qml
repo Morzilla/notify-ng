@@ -7,7 +7,7 @@
 // A number with its unit, as large as one asks: the picture of an entry that is followed.
 
 import QtQuick
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 Row {
     id: figure

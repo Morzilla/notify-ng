@@ -17,7 +17,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 import org.kde.taskmanager as TaskManager
 
-import plasma.applet.org.kde.plasma.notifications as Notifications
+import plasma.applet.org.morzilla.ngnotify as Notifications
 
 import ".."
 
@@ -75,6 +75,68 @@ QtObject {
 
     // all notification plasmoids
     property var plasmoidItems: []
+
+    // NG: this object lives as long as the shell, the applet does not: without one it shows nothing, Plasma's own does
+    readonly property bool active: plasmoidItem !== null
+
+    // NG: a column is open: what arrives goes into it, without a popup. (Under a window at full screen it cannot be seen:
+    // then what is critical comes as a popup all the same)
+    property bool columnShown: false
+    property bool columnCovered: false
+    onColumnShownChanged: Qt.callLater(positionPopups)
+    onColumnCoveredChanged: Qt.callLater(positionPopups)
+    function rateColumns() {
+        const open = plasmoidItems.filter(p => p && p.columnShown);
+        columnCovered = open.length > 0 && open.every(p => p.columnCovered);
+        columnShown = open.length > 0;
+    }
+
+    // NG: what is left of Plasma's own applet when it has already run in this shell (see cpp/stocknotifications.h): the same
+    // object as this one, with its popups. It is quiet as long as ours is there, and then as it was
+    readonly property QtObject stock: Notifications.StockNotifications.globals
+    property Binding stockNotifications: Binding {
+        target: globals.stock?.popupNotificationsModel ?? null
+        property: "showNotifications"
+        value: false
+        when: globals.active && !!globals.stock
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+    property Binding stockJobs: Binding {
+        target: globals.stock?.popupNotificationsModel ?? null
+        property: "showJobs"
+        value: false
+        when: globals.active && !!globals.stock
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+    // Whoever begins to show the popups must show those that wait already too: a critical one stays until it is closed. But Plasma's
+    // model, given its notifications late, does not see the ones that are there until its filter changes (seen in 6.8.4 with Qt 6.12):
+    // so for an instant the filter lets nothing pass, and then what it did
+    property bool waking: false
+    property bool stockWaking: false
+    onActiveChanged: Qt.callLater(wake)
+    function wake() {
+        if (active) {
+            waking = true;
+            waking = false;
+        } else if (stock) {
+            stockWaking = true;
+            stockWaking = false;
+        }
+    }
+    property Binding stockUrgencies: Binding {
+        target: globals.stock?.popupNotificationsModel ?? null
+        property: "urgencies"
+        value: 0
+        when: globals.stockWaking
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+    // (of two actions with one name the shortcut finds the older one)
+    property Connections stockShortcuts: Connections {
+        target: globals.active ? globals.stock?.shortcuts ?? null : null
+        function onClearHistoryTriggered() {
+            globals.plasmoidItem.clearNotificationHistoryAndShowOsd();
+        }
+    }
 
     property int popupLocation: {
         // if we are on mobile, we can ignore the settings totally and just
@@ -196,15 +258,20 @@ QtObject {
     Component.onCompleted: checkInhibition()
 
     function adopt(plasmoid) {
+        if (globals.plasmoidItems.includes(plasmoid)) {
+            return;
+        }
         // this doesn't Q_EMIT a change, only in ratePlasmoids() it will detect the change
         globals.plasmoidItems.push(plasmoid);
         ratePlasmoids();
+        rateColumns();
     }
 
     function forget(plasmoid) {
         // this doesn't Q_EMIT a change, only in ratePlasmoids() it will detect the change
         globals.plasmoidItems = globals.plasmoidItems.filter(p => p !== plasmoid);
         ratePlasmoids();
+        rateColumns();
     }
 
     // Sorts plasmoids based on a heuristic to find a suitable plasmoid to follow when placing popups
@@ -377,12 +444,17 @@ QtObject {
             y += popupEdgeDistance;
         }
 
+        let shown = 0;
         for (var i = 0; i < popupInstantiator.count; ++i) {
             let popup = popupInstantiator.objectAt(i);
             if (!popup) {
                 continue;
             }
-
+            // NG: it is in the column
+            if (popup.held) {
+                popup.visible = false;
+                continue;
+            }
 
             const leftMostX = screenRect.x + popupEdgeDistance;
             const rightMostX = screenRect.x + screenRect.width - popupEdgeDistance - popup.width;
@@ -431,7 +503,7 @@ QtObject {
 
             // don't let notifications take more than popupMaximumScreenFill of the screen
             var visible = true;
-            if (i > 0) { // however always show at least one popup
+            if (shown > 0) { // however always show at least one popup
                 if (effectivePopupLocation & Qt.AlignTop) {
                     visible = (popup.y + popup.height < screenRect.y + (screenRect.height * popupMaximumScreenFill));
                 } else {
@@ -440,11 +512,13 @@ QtObject {
             }
 
             popup.visible = visible;
+            ++shown;
         }
     }
 
     property NotificationManager.Notifications popupNotificationsModel: NotificationManager.Notifications {
         limit: plasmoid ? (Math.ceil(globals.screenRect.height / (Kirigami.Units.gridUnit * 4))) : 0
+        showNotifications: globals.active
         showExpired: false
         showDismissed: false
         showAddedDuringInhibition: false
@@ -452,13 +526,16 @@ QtObject {
         blacklistedNotifyRcNames: globals.notificationSettings.popupBlacklistedServices
         whitelistedDesktopEntries: globals.inhibited ? globals.notificationSettings.doNotDisturbPopupWhitelistedApplications : []
         whitelistedNotifyRcNames: globals.inhibited ? globals.notificationSettings.doNotDisturbPopupWhitelistedServices : []
-        showJobs: globals.notificationSettings.jobsInNotifications
+        showJobs: globals.active && globals.notificationSettings.jobsInNotifications
         sortMode: NotificationManager.Notifications.SortByTypeAndUrgency
         sortOrder: Qt.AscendingOrder
         groupMode: NotificationManager.Notifications.GroupDisabled
         window: globals.visualParent ? globals.visualParent.Window.window : null
         urgencies: {
             var urgencies = 0;
+            if (globals.waking) {
+                return urgencies;
+            }
 
             // Critical always except in do not disturb mode when disabled in settings
             if (!globals.inhibited || globals.notificationSettings.criticalPopupsInDoNotDisturbMode) {
@@ -484,7 +561,7 @@ QtObject {
     // files, totalFiles, bytes, totalBytes, speed}. A job done comes back as a popup by itself, and leaves the list.
     property NotificationManager.Notifications ngJobsModel: NotificationManager.Notifications {
         showNotifications: false
-        showJobs: true
+        showJobs: globals.active
         showExpired: true
         showDismissed: true
         showAddedDuringInhibition: true
@@ -662,6 +739,26 @@ QtObject {
             readonly property bool isTransient: model.transient // "transient" is a reserved keyword, cannot declare it as required property
             readonly property bool hasSomeActions: hasDefaultAction || (actionLabels).length > 0 || (configureActionLabel).length > 0 || hasReplyAction
 
+            // NG: the column is open and has it. What was seen there does not come up again when it closes, unless it changes;
+            // a job that goes on does, as it would have without the column
+            readonly property bool goesOn: type === NotificationManager.Notifications.JobType && jobState !== NotificationManager.Notifications.JobStateStopped
+            property bool taken: false
+            readonly property bool inSight: globals.columnShown && !globals.columnCovered && !goesOn
+            readonly property bool held: globals.columnShown ? !(globals.columnCovered && isCritical && !taken) : taken
+            onInSightChanged: if (inSight) {
+                taken = true;
+            }
+            onUpdatedChanged: if (!globals.columnShown) {
+                taken = false;
+            }
+            onHeldChanged: Qt.callLater(globals.positionPopups)
+            // (its time goes on as if it were on the screen)
+            property Timer heldTimer: Timer {
+                interval: Math.max(1, popup.effectiveTimeout)
+                running: popup.held && popup.taken && popup.effectiveTimeout > 0
+                onTriggered: popup.expired()
+            }
+
             // NG: a job is a window to watch, not a line to read and forget: wider, its text and band larger (L1)
             popupWidth: type === NotificationManager.Notifications.JobType ? Kirigami.Units.gridUnit * 28 : globals.popupWidth
             showPopupTimeout: globals.notificationSettings.showPopupTimeout
@@ -827,6 +924,7 @@ QtObject {
             onHeightChanged: globals.positionPopups()
 
             Component.onCompleted: {
+                popup.taken = popup.inSight;
                 if (globals.inhibited) {
                     model.wasAddedDuringInhibition = false; // Don't count already shown notifications
                 }
@@ -861,7 +959,7 @@ QtObject {
         }
         onObjectAdded: (index, object) => {
             globals.positionPopups();
-            object.visible = true;
+            object.visible = object.visible || !object.held;
             globals.popupNotificationsModel.playSoundHint(globals.popupNotificationsModel.index(index, 0));
         }
         onObjectRemoved: (index, object) => {
@@ -937,12 +1035,17 @@ QtObject {
         checkInhibition();
 
         if (globals.inhibited !== oldInhibited) {
-            shortcuts.showDoNotDisturbOsd(globals.inhibited);
+            shortcuts?.showDoNotDisturbOsd(globals.inhibited);
         }
     }
 
-    property Notifications.GlobalShortcuts shortcuts: Notifications.GlobalShortcuts {
-        onToggleDoNotDisturbTriggered: globals.toggleDoNotDisturbMode()
-        onClearHistoryTriggered: plasmoidItem.clearNotificationHistoryAndShowOsd()
+    // NG: (without an applet of ours the keys are Plasma's again)
+    readonly property QtObject shortcuts: ngShortcuts.object
+    property Instantiator ngShortcuts: Instantiator {
+        active: globals.active
+        delegate: Notifications.GlobalShortcuts {
+            onToggleDoNotDisturbTriggered: globals.toggleDoNotDisturbMode()
+            onClearHistoryTriggered: globals.plasmoidItem.clearNotificationHistoryAndShowOsd()
+        }
     }
 }

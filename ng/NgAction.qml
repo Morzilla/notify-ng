@@ -5,7 +5,7 @@
 */
 
 import QtQuick
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 NgButton {
     required property int index

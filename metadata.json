@@ -1,0 +1,23 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Morzilla"
+            },
+            {
+                "Email": "kde@privat.broulik.de",
+                "Name": "Kai Uwe Broulik"
+            }
+        ],
+        "Category": "Tasks",
+        "Description": "Notifications, jobs and their history in a column at the side of the screen",
+        "Description[it]": "Notifiche, operazioni e la loro cronologia in una colonna a lato dello schermo",
+        "EnabledByDefault": true,
+        "Icon": "preferences-desktop-notification-bell",
+        "License": "GPL-2.0+",
+        "Name": "Notify NG",
+        "Website": "https://github.com/Morzilla"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

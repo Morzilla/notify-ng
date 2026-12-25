@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SPDX-FileCopyrightText: 2026 Morzilla
+    SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+    <group name="General">
+        <entry name="reserve" type="Bool">
+            <label>The open column takes its width from the desktop: maximized windows get narrower, and it stays until it is closed. Off: it lies over the windows and goes with a click elsewhere.</label>
+            <default>false</default>
+        </entry>
+        <entry name="open" type="Bool">
+            <label>The column that takes its width from the desktop was open: it is again at the next login.</label>
+            <default>false</default>
+        </entry>
+    </group>
+</kcfg>

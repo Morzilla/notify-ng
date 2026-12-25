@@ -93,7 +93,7 @@ PlasmaComponents3.StackView {
                 if (actionContainer.modelInterface.hasReplyAction) {
                     buttons.unshift({
                         actionName: "inline-reply",
-                        label: actionContainer.modelInterface.replyActionLabel || i18nc("Reply to message", "Reply")
+                        label: actionContainer.modelInterface.replyActionLabel || i18ndc("plasma_applet_org.kde.plasma.notifications", "Reply to message", "Reply")
                     });
                 }
 

@@ -19,7 +19,7 @@ import org.kde.coreaddons as KCoreAddons
 
 import org.kde.notificationmanager as NotificationManager
 
-import plasma.applet.org.kde.plasma.notifications as Notifications
+import plasma.applet.org.morzilla.ngnotify as Notifications
 
 // NG: a job as Breeze NG draws it. Where from and where to, with pause and cancel; the file going now, how far the job
 // has come; under them the speed in a band that is the progress too (SpeedChart). Done, the buttons to open the result.

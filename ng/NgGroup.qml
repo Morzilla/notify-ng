@@ -4,14 +4,14 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
-// One of the three groups. Closed it is a card with what matters in it (the figures, the last message, the last files);
+// One of the groups. Closed it is a card with what matters in it (the figures, the last message, the last files);
 // open, what one can act on comes first, then the memories, a few at a time.
 
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 Column {
     id: group
@@ -26,7 +26,7 @@ Column {
     property var figures: []
     property var pictures: []
     property var last: null
-    property int pastShown: 4
+    property int pastShown: page.pastBase
     property int pastCount: 0
 
     visible: cards.count + lines.count > 0
@@ -216,11 +216,11 @@ Column {
             }
         }
         NgButton {
-            visible: group.pastCount > lines.count || group.pastShown > 4
+            visible: group.pastCount > lines.count || group.pastShown > group.page.pastBase
             bare: true
             text: group.pastCount > lines.count ? NgHistory.t("%1 more", group.pastCount - lines.count === 1 ? "Un’altra" : "Altre %1").replace("%1", group.pastCount - lines.count) : NgHistory.t("Show fewer", "Mostra meno")
             onClicked: {
-                group.pastShown = group.pastCount > lines.count ? group.pastShown + 20 : 4;
+                group.pastShown = group.pastCount > lines.count ? group.pastShown + 20 : Qt.binding(() => group.page.pastBase);
                 group.page.rebuild();
             }
         }

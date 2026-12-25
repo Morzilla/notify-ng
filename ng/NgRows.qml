@@ -9,7 +9,7 @@
 
 import QtQuick
 import org.kde.notificationmanager as NotificationManager
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 QtObject {
     id: root
@@ -22,6 +22,26 @@ QtObject {
     // when "do not disturb" began: what came silent before is of another time
     property real quietSince: 0
     readonly property int count: rows.count
+    // What came since he last looked and has no popup any more. (Plasma's model counts nothing as long as one is still active,
+    // and a critical one can be that for days)
+    property date lastRead
+    property int fresh: 0
+    // critical ones that nobody closed
+    property int pressing: 0
+    onChanged: Qt.callLater(number)
+    onLastReadChanged: Qt.callLater(number)
+    function number() {
+        let come = 0, wait = 0;
+        for (let i = 0; i < count; ++i) {
+            const row = at(i);
+            if (row && !row.isJob && !(row.isTransient && row.notifyRcName === "libnotificationmanager")) {
+                come += row.isOver && !row.isRead && row.when > lastRead.getTime() ? 1 : 0;
+                wait += row.isPressing ? 1 : 0;
+            }
+        }
+        fresh = come;
+        pressing = wait;
+    }
 
     function at(index: int): QtObject {
         return rows.objectAt(index);
@@ -94,6 +114,16 @@ QtObject {
             | (root.settings.lowPriorityHistory ? NotificationManager.Notifications.LowUrgency : 0)
     }
 
+    // who closed it is known only here: what the user closes is not kept, what its program takes back is
+    property Connections closing: Connections {
+        target: NotificationManager.Server
+        function onNotificationRemoved(id, reason) {
+            if (reason === NotificationManager.Server.DismissedByUser) {
+                NgHistory.closed(String(id));
+            }
+        }
+    }
+
     property Connections quietness: Connections {
         target: Globals
         function onInhibitedChanged() {
@@ -147,6 +177,8 @@ QtObject {
             readonly property bool isRunning: isJob && jobState !== NotificationManager.Notifications.JobStateStopped
             // (as Plasma's own "clear" sees it)
             readonly property bool isOver: isJob ? !isRunning : expired || wasAddedDuringInhibition
+            // it waits for him: it does not go away by itself
+            readonly property bool isPressing: !isJob && !isOver && model.urgency === NotificationManager.Notifications.CriticalUrgency
             readonly property bool isHushed: wasAddedDuringInhibition && when >= root.quietSince
             // (jobs and notifications are numbered apart, both from 1)
             readonly property string key: NgHistory.session + (isJob ? ":job" : ":") + notificationId
@@ -157,6 +189,9 @@ QtObject {
             readonly property string plain: body.replace(/<br\s*\/?>/g, " ").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim()
 
             onIsOverChanged: root.changed()
+            onIsPressingChanged: root.changed()
+            readonly property bool isRead: !!model.read
+            onIsReadChanged: root.changed()
             onSummaryChanged: later()
             onBodyChanged: later()
             onUpdatedChanged: later()

@@ -33,9 +33,11 @@
 #include <KIO/OpenFileManagerWindowJob>
 #include <KService>
 
-#include "server.h"
-
 using namespace Qt::StringLiterals;
+
+// (names of our own: Plasma's applet, in the same process, has the same classes)
+namespace NgNotify
+{
 
 static const QString s_service = u"org.ng.Notify1"_s;
 static const QString s_path = u"/org/ng/Notify1"_s;
@@ -44,15 +46,6 @@ NgHistory::NgHistory(QObject *parent)
     : QObject(parent)
 {
     QDBusConnection::sessionBus().connect(s_service, s_path, s_service, u"Changed"_s, this, SLOT(take(QString)));
-    // who closed it is known only here: what the user closes is not kept, what its program takes back is
-    connect(&NotificationManager::Server::self(),
-            &NotificationManager::Server::notificationRemoved,
-            this,
-            [this](uint id, NotificationManager::Server::CloseReason reason) {
-                if (reason == NotificationManager::Server::CloseReason::DismissedByUser) {
-                    closed(QString::number(id));
-                }
-            });
     auto *back = new QDBusServiceWatcher(s_service, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
     connect(back, &QDBusServiceWatcher::serviceRegistered, this, [this] {
         tellAgain();
@@ -320,3 +313,5 @@ QString NgHistory::bytes(double size) const
     const double gigabytes = size / 1e9;
     return QLocale().toString(gigabytes, 'f', gigabytes < 10 ? 1 : 0);
 }
+
+} // namespace NgNotify

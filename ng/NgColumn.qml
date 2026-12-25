@@ -4,7 +4,7 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
-// The history as a column: conversations, system, files. What Plasma has now (NgRows) and what ng-notifyd keeps
+// The history as a column: at the top what goes on now and what waits for him, then conversations, system, files. What Plasma has now (NgRows) and what ng-notifyd keeps
 // (NgHistory) are one list here: an entry known to both is shown once, with the buttons of the notification while it lives.
 
 import QtQuick
@@ -12,7 +12,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.extras as PlasmaExtras
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 FocusScope {
     id: page
@@ -31,10 +31,13 @@ FocusScope {
     property var chosen: ({})
     property var busy: ({})
     property string trouble
-    readonly property bool empty: !chat.visible && !system.visible && !file.visible
-    // as high as what is in it
-    readonly property real wantedHeight: (keeping ? keep.implicitHeight : empty ? NgLook.px(190) : column.implicitHeight) + foot.implicitHeight + NgLook.px(40)
-
+    readonly property var groups: [now, chat, system, file]
+    readonly property bool empty: groups.every(group => !group.visible)
+    // how many memories a group shows at first: more on a high screen
+    readonly property int pastBase: Math.max(4, Math.floor((height - NgLook.px(420)) / NgLook.px(60)))
+    // (with an empty list the keyboard is on the page itself)
+    Accessible.role: Accessible.Pane
+    Accessible.name: empty ? t("Notifications, nothing new", "Notifiche, niente di nuovo") : ""
     Component.onCompleted: {
         NgLook.around = page;
         rebuild();
@@ -49,8 +52,8 @@ FocusScope {
             keeping = false;
             trouble = "";
             flick.contentY = 0;
-            for (const group of [chat, system, file]) {
-                group.pastShown = 4;
+            for (const group of groups) {
+                group.pastShown = Qt.binding(() => page.pastBase);
             }
         }
     }
@@ -253,7 +256,8 @@ FocusScope {
         }
         entry.reply = row.hasReplyAction ? row.replyPlaceholderText || t("Reply to %1", "Rispondi a %1").arg(row.summary) : "";
         // (words alone are a line, whatever Plasma still thinks of them)
-        entry.live = entry.buttons.length > 0 || entry.reply.length > 0 || !!entry.picture;
+        entry.live = entry.buttons.length > 0 || entry.reply.length > 0 || !!entry.picture || row.isPressing;
+        entry.open = entry.wrong = row.isPressing;
         return entry;
     }
 
@@ -279,7 +283,8 @@ FocusScope {
         let hushed = 0;
         for (let i = 0; i < rows.count; ++i) {
             const row = rows.at(i);
-            if (row && (row.isJob || row.summary.length > 0)) {
+            // (how many came during "do not disturb": here they are themselves)
+            if (row && (row.isJob || row.summary.length > 0) && !(row.isTransient && row.notifyRcName === "libnotificationmanager")) {
                 live.set(row.key, row);
                 hushed += row.isHushed ? 1 : 0;
             }
@@ -307,8 +312,9 @@ FocusScope {
         all.sort((a, b) => (b.open - a.open) || ((b.wrong ? 1 : 0) - (a.wrong ? 1 : 0)) || b.at - a.at);
 
         const known = {};
-        const lists = [chat, system, file].map(group => {
-            const mine = all.filter(entry => entry.group === group.name);
+        const lists = groups.map(group => {
+            // (what is still open is at the top, whatever it is of)
+            const mine = all.filter(entry => entry.open ? group === now : entry.group === group.name);
             const past = mine.filter(entry => !entry.live).sort((a, b) => b.at - a.at);
             for (let i = 0; i < past.length && i < group.pastShown; ++i) {
                 if (past[i].past) {
@@ -327,7 +333,7 @@ FocusScope {
             const waiting = mine.filter(entry => entry.open);
             group.take(acts.map(entry => entry.key), past.map(entry => entry.key));
             // what waits for him is never hidden in a closed group, unless he closes it; and what is alone has nothing to make room for
-            group.opened = chosen[group.name] ?? (waiting.length > 0 || acts.length > 0 || all.length <= 6 || mine.length === all.length);
+            group.opened = chosen[group.name] ?? (waiting.length > 0 || acts.length > 0 || all.length <= Math.max(6, pastBase * 1.5) || mine.length === all.length);
             group.figures = figuresOf(acts);
             group.pictures = group.name === "file" ? acts.filter(entry => entry.picture).slice(0, 2).map(entry => entry.picture) : [];
             const latest = acts[0] ?? past[0] ?? null;
@@ -336,14 +342,14 @@ FocusScope {
             group.brief = !latest ? "" : mine.length === 1 ? latest.title
                 : mine.length === 2 ? t("%1, and one more", group === file ? "%1, e un altro" : "%1, e un’altra").arg(latest.title)
                 : t("%1, and %2 more", group === file ? "%1, e altri %2" : "%1, e altre %2").replace("%2", mine.length - 1).replace("%1", () => latest.title);
-            if (group.name === "chat") {
-                group.note = acts.length > 0 ? fresh(acts.length) : "";
-            } else if (group.name === "file") {
-                const going = waiting.length;
-                group.note = [going === 1 ? t("an operation in progress", "un’operazione in corso") : going > 1 ? t("%1 operations in progress", "%1 operazioni in corso").arg(going) : "", acts.length > going ? fresh(acts.length - going) : ""].filter(Boolean).join(", ");
-            } else {
+            if (group === now) {
+                const going = waiting.filter(entry => entry.rows.some(row => row.isRunning)).length, look = waiting.length - going;
+                group.note = [look > 0 ? t("%1 to look at", "%1 da vedere").arg(look) : "", going === 1 ? t("an operation in progress", "un’operazione in corso") : going > 1 ? t("%1 operations in progress", "%1 operazioni in corso").arg(going) : ""].filter(Boolean).join(", ");
+            } else if (group === system) {
                 const solved = mine.filter(entry => entry.solved).length;
-                group.note = waiting.length > 0 ? t("%1 to look at", "%1 da vedere").arg(waiting.length) : solved > 0 ? t("%1 solved", solved === 1 ? "%1 risolto" : "%1 risolti").arg(solved) : "";
+                group.note = solved > 0 ? t("%1 solved", solved === 1 ? "%1 risolto" : "%1 risolti").arg(solved) : "";
+            } else {
+                group.note = acts.length > 0 ? fresh(acts.length) : "";
             }
         }
         // (the same measure as NgRows.clear)
@@ -361,7 +367,7 @@ FocusScope {
         const key = "r:" + row.key;
         if (key in byKey) {
             byKey = Object.assign({}, byKey, { [key]: Object.assign(showRow(row, null), { key: key }) });
-            file.figures = figuresOf(Object.values(byKey).filter(entry => entry.group === "file" && entry.live));
+            now.figures = figuresOf(Object.values(byKey).filter(entry => entry.open));
         }
     }
 
@@ -379,13 +385,16 @@ FocusScope {
     }
     // where the arrows stop: the heads of the groups, the cards, the lines
     function stops(): var {
-        return [chat, system, file].filter(group => group.visible).reduce((list, group) => list.concat(group.stops()), []);
+        return groups.filter(group => group.visible).reduce((list, group) => list.concat(group.stops()), []);
     }
     function go(by: int): bool {
         const list = stops(), at = list.findIndex(item => holds(item));
         const next = keeping ? null : at >= 0 ? list[at + by] : by > 0 ? list[0] : holds(foot) ? list[list.length - 1] : null;
         next?.forceActiveFocus(Qt.TabFocusReason);
         return !!next;
+    }
+    function enter() {
+        (stops()[0] ?? page).forceActiveFocus(Qt.OtherFocusReason);
     }
     // what has the keyboard is always in sight
     onFocusedChanged: {
@@ -487,7 +496,7 @@ FocusScope {
         property var entry: page.nothing
         placement: PlasmaExtras.Menu.BottomPosedRightAlignedPopup
         PlasmaExtras.MenuItem {
-            text: menu.entry.open ? page.t("Ignore until it is solved", "Ignora finché non si risolve") : page.t("Remove from the list", "Togli dall’elenco")
+            text: menu.entry.open && !(menu.entry.rows ?? []).some(row => row.isPressing) ? page.t("Ignore until it is solved", "Ignora finché non si risolve") : page.t("Remove from the list", "Togli dall’elenco")
             icon: "edit-delete-remove"
             visible: !(menu.entry.rows ?? []).some(row => row.isRunning)
             onClicked: page.takeAway(menu.entry)
@@ -553,6 +562,13 @@ FocusScope {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                     }
+                }
+                NgGroup {
+                    id: now
+                    width: parent.width
+                    page: page
+                    name: "now"
+                    title: page.t("Now", "Adesso")
                 }
                 NgGroup {
                     id: chat

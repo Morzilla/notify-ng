@@ -13,6 +13,10 @@
 #include <QVariantMap>
 #include <qqmlregistration.h>
 
+// (names of our own: Plasma's applet, in the same process, has the same classes)
+namespace NgNotify
+{
+
 // NG: the panel's side of the history kept by ng-notifyd (org.ng.Notify1): what arrives is told to it, what it knows is
 // here as `entries`. Nothing waits for it: without the service the list shows what Plasma itself has, as before.
 class NgHistory : public QObject
@@ -88,3 +92,5 @@ private:
     };
     QHash<QString, File> m_files;
 };
+
+} // namespace NgNotify

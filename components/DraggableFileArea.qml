@@ -8,7 +8,7 @@ import QtQuick
 
 import org.kde.kirigami as Kirigami
 
-import plasma.applet.org.kde.plasma.notifications as NotificationsApplet
+import plasma.applet.org.morzilla.ngnotify as NotificationsApplet
 
 Item {
     id: area

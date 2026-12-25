@@ -9,6 +9,10 @@
 #include <QString>
 #include <qqmlregistration.h>
 
+// (names of our own: Plasma's applet, in the same process, has the same classes)
+namespace NgNotify
+{
+
 // NG: the jobs minimised out of their popup, told on the session bus, so that a window that shows them (Dolphin NG's
 // title bar) can, and can bring a popup back or pause and cancel its job.
 //
@@ -53,3 +57,5 @@ Q_SIGNALS:
 private:
     QString m_json = QStringLiteral("[]");
 };
+
+} // namespace NgNotify

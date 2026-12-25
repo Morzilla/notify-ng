@@ -8,7 +8,7 @@
 
 import QtQuick
 import QtQuick.Layouts
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 ColumnLayout {
     id: keep

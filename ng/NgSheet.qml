@@ -1,0 +1,176 @@
+/*
+    SPDX-FileCopyrightText: 2026 Morzilla
+
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+// What is in the window of the column: the glass of Menu NG, the heading, and the list with "do not disturb" at its foot.
+
+import QtQuick
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.notificationmanager as NotificationManager
+import plasma.applet.org.morzilla.ngnotify
+
+FocusScope {
+    id: sheet
+
+    required property ColumnWindow frame
+    required property NgRows rows
+    required property NotificationManager.Settings settings
+    readonly property int clearable: column.clearable
+
+    signal closeRequested
+    signal settingsRequested
+    signal modeChosen(bool reserves)
+
+    LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
+
+    Accessible.role: Accessible.Pane
+    Accessible.name: NgHistory.t("Notifications", "Notifiche")
+
+    function keep() {
+        column.keeping = !column.keeping;
+    }
+    // the keyboard comes in at the first thing there is
+    function enter() {
+        column.enter();
+    }
+
+    Keys.onEscapePressed: {
+        if (column.keeping) {
+            column.keeping = false;
+        } else {
+            closeRequested();
+        }
+    }
+
+    // The window is larger than this by the margins of the Plasma style: the glass goes up to its edge
+    readonly property rect whole: round.active ? Qt.rect(round.outline.x - frame.leftPadding, round.outline.y - frame.topPadding, round.outline.width, round.outline.height)
+        : Qt.rect(-frame.leftPadding, -frame.topPadding, frame.width, frame.height)
+
+    RoundWindow {
+        id: round
+        radius: NgLook.px(30)
+        shade: NgLook.shade
+        blur: 48
+        drop: 14
+    }
+    WindowShape {
+        id: shape
+        imagePath: "dialogs/background"
+    }
+    GlassLight {
+        x: sheet.whole.x
+        y: sheet.whole.y
+        width: sheet.whole.width
+        height: sheet.whole.height
+        radius: round.active ? round.radius : shape.radius
+        zoom: NgLook.zoom
+        // (the ground of the style is not painted then: it is added here)
+        ground: round.active ? NgLook.over(NgLook.veil, shape.ground) : NgLook.veil
+        sky: NgLook.sky
+        glow: NgLook.glow
+        dusk: NgLook.dusk
+    }
+    Rectangle {
+        x: sheet.whole.x
+        y: sheet.whole.y
+        width: sheet.whole.width
+        height: sheet.whole.height
+        visible: round.active
+        radius: round.radius
+        color: "transparent"
+        border.width: 1
+        border.color: NgLook.rim
+    }
+
+    Item {
+        x: -sheet.frame.leftPadding
+        y: -sheet.frame.topPadding
+        width: sheet.frame.width
+        height: sheet.frame.height
+
+        RowLayout {
+            id: head
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                leftMargin: NgLook.px(20)
+                rightMargin: NgLook.px(14)
+                topMargin: NgLook.px(14)
+            }
+            spacing: NgLook.px(6)
+
+            NgLabel {
+                Layout.fillWidth: true
+                text: NgHistory.t("Notifications", "Notifiche")
+                font.pixelSize: NgLook.px(18)
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            NgButton {
+                round: true
+                bare: true
+                visible: column.clearable > 0 && !column.keeping
+                symbol: "edit-clear-history-symbolic"
+                // (what still waits for him stays)
+                text: NgHistory.t("Clear what is over", "Togli quello che è finito")
+                onClicked: {
+                    sheet.rows.clear();
+                    column.enter();
+                }
+            }
+            NgButton {
+                round: true
+                bare: !column.keeping
+                strong: column.keeping
+                symbol: "view-history-symbolic"
+                text: NgHistory.t("What is kept…", "Che cosa resta…")
+                onClicked: sheet.keep()
+            }
+            NgButton {
+                round: true
+                bare: true
+                symbol: "configure-symbolic"
+                text: NgHistory.t("Settings…", "Impostazioni…")
+                onClicked: sheet.settingsRequested()
+            }
+            NgModes {
+                reserves: sheet.frame.reserves
+                mirrored: sheet.frame.onLeft
+                onChosen: reserves => sheet.modeChosen(reserves)
+            }
+            NgButton {
+                round: true
+                bare: true
+                // (over the windows a click elsewhere is enough)
+                visible: sheet.frame.reserves
+                symbol: "window-close-symbolic"
+                text: NgHistory.t("Close", "Chiudi")
+                onClicked: sheet.closeRequested()
+            }
+        }
+
+        NgColumn {
+            id: column
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: head.bottom
+                bottom: parent.bottom
+                topMargin: NgLook.px(8)
+                leftMargin: NgLook.px(2)
+                rightMargin: NgLook.px(2)
+                bottomMargin: NgLook.px(4)
+            }
+            focus: true
+            rows: sheet.rows
+            settings: sheet.settings
+            shown: sheet.frame.shown
+        }
+    }
+}

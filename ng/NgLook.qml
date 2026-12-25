@@ -38,7 +38,7 @@ Item {
     readonly property color second: secondOf(base)
     readonly property color amber: readable(dark ? "#f4ad6b" : "#b85f14", dark ? 0.09 : 0.72)
 
-    // The light in the glass: a ground, so that the small texts can be read over a white page too (FullRepresentation gives it
+    // The light in the glass: a ground, so that the small texts can be read over a white page too (NgSheet gives it
     // to the window), and three lights. The mock-up is drawn for a blue accent; the others are as far from the accent as there
     readonly property color veil: dark ? near(22, 0.45, 0.13, 0.68) : near(12, 0.62, 0.93, 0.45)
     readonly property color sky: dark ? near(10, 1, 0.69, 0.34) : near(5, 1, 0.79, 0.42)

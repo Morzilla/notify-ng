@@ -11,7 +11,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.extras as PlasmaExtras
-import plasma.applet.org.kde.plasma.notifications
+import plasma.applet.org.morzilla.ngnotify
 
 RowLayout {
     id: quiet
@@ -84,7 +84,7 @@ RowLayout {
             Layout.fillWidth: true
             small: true
             text: !quiet.on ? NgHistory.t("off", "spento")
-                : [quiet.because() || NgHistory.t("on", "acceso"), quiet.silent > 0 ? NgHistory.t("%1 kept silent", "%1 in silenzio").arg(quiet.silent) : ""].filter(Boolean).join(", ")
+                : [quiet.because() || (quiet.silent > 0 ? "" : NgHistory.t("on", "acceso")), quiet.silent > 0 ? NgHistory.t("%1 kept silent", "%1 in silenzio").arg(quiet.silent) : ""].filter(Boolean).join(", ")
         }
     }
     NgButton {
