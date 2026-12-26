@@ -1,0 +1,13 @@
+version = 1
+
+[[annotations]]
+path = ["metadata.json", "service/data/**"]
+SPDX-FileCopyrightText = "2026 Morzilla"
+SPDX-License-Identifier = "CC0-1.0"
+precedence = "closest"
+
+[[annotations]]
+path = ["README.md", "docs/**", "ng/*.svg", "main.xml", "osd/qmldir", "*.sh", "fakejob.py", "service/tests/**", "tests/**"]
+SPDX-FileCopyrightText = "2026 Morzilla"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+precedence = "closest"

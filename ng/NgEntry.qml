@@ -28,14 +28,15 @@ Item {
     readonly property bool hot: over.hovered && !page.menuOpen || (page.byKeys && page.holds(row)) || (page.menuKey.length > 0 && page.menuKey === entry.key)
     // no line of it is cut
     property bool whole: false
-    readonly property bool long: opened && (words.truncated || title.truncated || whole)
+    // (a title that is cut only by the commands beside it is whole without them)
+    readonly property bool long: opened && (!!inside.item?.cut || (title.truncated && !title.fits) || whole)
     // the picture beside the words: a file that is no picture, or who writes
     readonly property bool small: opened && !!entry.picture && !entry.large
     readonly property bool faced: opened && !!entry.face
     readonly property alias button: button
     // what is on the rail before it: { section, hour, gap }, nothing where the page says it already
     readonly property var mark: entry.mark ?? ({})
-    readonly property bool typing: (answer.item as NgReply)?.typing ?? false
+    readonly property bool typing: !!inside.item?.typing
     // he is at it: it must not move under him
     readonly property bool held: over.hovered || typing || button.visualFocus || (page.menuKey.length > 0 && page.menuKey === entry.key)
 
@@ -216,8 +217,8 @@ Item {
         Accessible.role: Accessible.ListItem
         Accessible.name: [row.fixed ? NgHistory.t("Pinned", "Fissata") : row.later ? NgHistory.t("Comes back %1 at %2", "Torna %1 alle %2").arg(row.entry.day).arg(row.entry.hour) : "", row.entry.fresh ? NgHistory.t("New", "Nuova") : "", row.entry.solved ? NgHistory.t("Solved", "Risolto") : row.entry.wrong ? NgHistory.t("Error", "Errore") : "", row.entry.title, row.entry.sub,
             (row.entry.count ?? 1) > 1 ? times.text : "", NgHistory.spoken(row.entry.at ?? 0), row.page.kindName(row.entry.category ?? "")].filter(Boolean).join(", ")
-        Accessible.description: row.opened ? NgHistory.t("Open", "Aperta") : NgHistory.t("Closed", "Chiusa")
-        onClicked: row.page.toggle(row)
+        Accessible.description: row.entry.capture ? NgHistory.t("Enter shows the captures", "Invio mostra le catture") : row.opened ? NgHistory.t("Open", "Aperta") : NgHistory.t("Closed", "Chiusa")
+        onClicked: row.entry.capture ? row.page.browse(row) : row.page.toggle(row)
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
         Keys.onPressed: event => {
@@ -371,95 +372,144 @@ Item {
                         }
                     }
                 }
-                NgPicture {
-                    id: sight
-                    visible: row.opened && !!row.entry.picture && !!row.entry.large
-                    url: visible ? row.entry.picture : ""
-                    Layout.fillWidth: true
-                    Layout.rightMargin: NgLook.px(6)
-                    Layout.preferredHeight: NgLook.px(96)
-                    NgPull {
-                        owner: row
-                        url: sight.url
-                        onClicked: button.click()
-                    }
-                }
-                RowLayout {
-                    visible: words.text.length > 0 || row.small || row.faced || row.long
-                    Layout.rightMargin: NgLook.px(6)
-                    spacing: NgLook.px(10)
-                    NgPicture {
-                        id: paper
-                        visible: row.small
-                        url: visible ? row.entry.picture : ""
-                        Layout.preferredWidth: NgLook.px(48)
-                        Layout.preferredHeight: NgLook.px(40)
-                        NgPull {
-                            owner: row
-                            url: paper.url
-                            onClicked: button.click()
-                        }
-                    }
-                    NgFace {
-                        id: person
-                        visible: row.faced
-                        Layout.alignment: Qt.AlignTop
-                        entry: row.entry
-                        size: 32
-                    }
-                    ColumnLayout {
-                        spacing: 0
-                        NgLabel {
-                            id: words
-                            Layout.fillWidth: true
-                            small: !row.entry.message
-                            visible: text.length > 0
-                            readonly property string said: row.opened ? row.entry.sub ?? "" : ""
-                            textFormat: row.page.sift.words ? Text.StyledText : Text.PlainText
-                            text: row.page.sift.words ? row.page.sift.lit(said) : said
-                            wrapMode: Text.Wrap
-                            maximumLineCount: row.whole ? 60 : 8
-                        }
-                        NgButton {
-                            visible: row.long
-                            bare: true
-                            Layout.leftMargin: -NgLook.px(8)
-                            text: row.whole ? NgHistory.t("Less", "Meno") : NgHistory.t("The whole text", "Tutto il testo")
-                            onClicked: {
-                                row.page.keepStill(row);
-                                row.whole = !row.whole;
-                            }
-                        }
-                    }
-                }
-                Flow {
-                    id: below
-                    Layout.fillWidth: true
-                    visible: row.opened && deeds.count > 0
-                    spacing: NgLook.px(8)
-                    Repeater {
-                        id: deeds
-                        model: row.opened ? (row.entry.buttons ?? []).length : 0
-                        delegate: NgAction {
-                            owner: row
-                            most: below.width
-                        }
-                    }
-                }
+                // Everything in it. (Most entries are a line, and there can be hundreds: it is made when it opens)
                 Loader {
-                    id: answer
-                    active: row.opened && !!row.entry.reply
+                    id: inside
+                    active: row.opened
                     visible: active
                     Layout.fillWidth: true
-                    Layout.rightMargin: NgLook.px(6)
-                    sourceComponent: NgReply {
-                        owner: row
+                    sourceComponent: ColumnLayout {
+                        readonly property bool cut: words.truncated
+                        readonly property bool typing: (answer.item as NgReply)?.typing ?? false
+                        spacing: layout.spacing
+                        RowLayout {
+                            id: pictures
+                            visible: row.opened && !!row.entry.picture && !!row.entry.large
+                            Layout.fillWidth: true
+                            Layout.rightMargin: NgLook.px(6)
+                            spacing: NgLook.px(6)
+                            // the captures told with this one
+                            readonly property var others: row.opened ? (row.entry.shots ?? []).slice(1) : []
+                            NgPicture {
+                                id: sight
+                                url: pictures.visible ? row.entry.picture : ""
+                                direct: !!row.entry.direct
+                                video: !!row.entry.video
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: NgLook.px(96)
+                                NgPull {
+                                    owner: row
+                                    url: sight.url
+                                    uuid: row.entry.shots?.[0]?.uuid ?? ""
+                                    onClicked: button.click()
+                                }
+                            }
+                            Column {
+                                visible: pictures.others.length > 0
+                                spacing: pictures.spacing
+                                Repeater {
+                                    model: Math.min(2, pictures.others.length)
+                                    delegate: NgPicture {
+                                        id: other
+                                        required property int index
+                                        readonly property int more: index === 1 ? pictures.others.length - 2 : 0
+                                        width: NgLook.px(72)
+                                        height: pictures.others.length > 1 ? (NgLook.px(96) - pictures.spacing) / 2 : NgLook.px(96)
+                                        direct: !!pictures.others[index]?.uuid
+                                        url: pictures.others[index]?.url ?? ""
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            visible: other.more > 0
+                                            radius: NgLook.px(11)
+                                            color: Qt.rgba(0.04, 0.06, 0.12, 0.66)
+                                            NgLabel {
+                                                anchors.centerIn: parent
+                                                color: "white"
+                                                font.weight: Font.DemiBold
+                                                text: "+" + other.more
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        RowLayout {
+                            visible: words.text.length > 0 || row.small || row.faced || row.long
+                            Layout.rightMargin: NgLook.px(6)
+                            spacing: NgLook.px(10)
+                            NgPicture {
+                                id: paper
+                                visible: row.small
+                                url: visible ? row.entry.picture : ""
+                                Layout.preferredWidth: NgLook.px(48)
+                                Layout.preferredHeight: NgLook.px(40)
+                                NgPull {
+                                    owner: row
+                                    url: paper.url
+                                    onClicked: button.click()
+                                }
+                            }
+                            NgFace {
+                                id: person
+                                visible: row.faced
+                                Layout.alignment: Qt.AlignTop
+                                entry: row.entry
+                                size: 32
+                            }
+                            ColumnLayout {
+                                spacing: 0
+                                NgLabel {
+                                    id: words
+                                    Layout.fillWidth: true
+                                    small: !row.entry.message
+                                    visible: text.length > 0
+                                    readonly property string said: row.opened ? row.entry.sub ?? "" : ""
+                                    textFormat: row.page.sift.words ? Text.StyledText : Text.PlainText
+                                    text: row.page.sift.words ? row.page.sift.lit(said) : said
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: row.whole ? 60 : 8
+                                }
+                                NgButton {
+                                    visible: row.long
+                                    bare: true
+                                    Layout.leftMargin: -NgLook.px(8)
+                                    text: row.whole ? NgHistory.t("Less", "Meno") : NgHistory.t("The whole text", "Tutto il testo")
+                                    onClicked: {
+                                        row.page.keepStill(row);
+                                        row.whole = !row.whole;
+                                    }
+                                }
+                            }
+                        }
+                        Flow {
+                            id: below
+                            Layout.fillWidth: true
+                            visible: row.opened && deeds.count > 0
+                            spacing: NgLook.px(8)
+                            Repeater {
+                                id: deeds
+                                model: row.opened ? (row.entry.buttons ?? []).length : 0
+                                delegate: NgAction {
+                                    owner: row
+                                    most: below.width
+                                }
+                            }
+                        }
+                        Loader {
+                            id: answer
+                            active: row.opened && !!row.entry.reply
+                            visible: active
+                            Layout.fillWidth: true
+                            Layout.rightMargin: NgLook.px(6)
+                            sourceComponent: NgReply {
+                                owner: row
+                            }
+                        }
+                        // (the last line needs a little more air below than a line that is alone)
+                        Item {
+                            implicitHeight: NgLook.px(1)
+                        }
                     }
-                }
-                // (the last line needs a little more air below than a line that is alone)
-                Item {
-                    visible: row.opened
-                    implicitHeight: NgLook.px(1)
                 }
             }
         }

@@ -232,6 +232,11 @@ void NgHistory::dismissAll(const QStringList &ids)
     send(u"DismissAll"_s, {ids});
 }
 
+void NgHistory::drop(const QString &id, double at)
+{
+    send(u"Drop"_s, {id, qlonglong(at)});
+}
+
 void NgHistory::clear()
 {
     send(u"Clear"_s);

@@ -44,7 +44,8 @@ struct Programs {
 // An entry: id, group (chat, system, file), state (open, eased, solved, untilRestart, unknown, past, ignored: kept to be
 // quiet about it; hushed: it was ignored and went well, kept only for its keys: what was told of it is not news again), created, updated (ms),
 // count, keys (the notifications it stands for: "session:number"); a notification's own: app, rc, event, appName, icon, title,
-// hint (the category the program gave), site (it is a web site's), text, urls, silent, failed, private (no text on the disk, as for a chat), acts (it had buttons); a thing that is followed: watch (inotify, updates, disk, battery) and what its watcher puts there.
+// hint (the category the program gave), site (it is a web site's), text, urls, silent, failed, private (no text on the disk, as for a chat), acts (it had buttons),
+// shots (captures of Spectacle's told as one: the moment of each, {t: ms, k: its key}, the latest last, MostShots at most); a thing that is followed: watch (inotify, updates, disk, battery) and what its watcher puts there.
 //
 // What he does with one. The state stays what it was, so that an earlier ng-notifyd reads the same file, and has them as memories:
 //   pinned: true           at the top; neither age nor "clear" takes it
@@ -59,6 +60,7 @@ public:
     static constexpr int Most = 500;
     static constexpr int MostPinned = 20;
     static constexpr int MostPutOff = 50;
+    static constexpr int MostShots = 100;
 
     void load();
     void saveNow();

@@ -105,6 +105,8 @@ Rectangle {
             NgPicture {
                 visible: !!card.entry.picture
                 url: card.entry.picture ?? ""
+                direct: !!card.entry.direct
+                video: !!card.entry.video
                 Layout.preferredWidth: NgLook.px(64)
                 Layout.preferredHeight: NgLook.px(card.narrow ? 60 : 42)
             }

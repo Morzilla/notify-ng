@@ -16,7 +16,7 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMQtDeclareLoggingCategory)
 include(FeatureSummary)
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core DBus Gui Qml Quick WaylandClient Widgets)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core DBus Gui Qml Quick Sql WaylandClient Widgets)
 find_package(KF6 6.30 REQUIRED COMPONENTS Auth Config CoreAddons GlobalAccel GuiAddons I18n JobWidgets KIO Notifications Service Svg WindowSystem)
 find_package(Plasma REQUIRED)
 find_package(PlasmaQuick REQUIRED)
@@ -49,6 +49,7 @@ plasma_add_applet(org.morzilla.ngnotify
         cpp/glass.cpp cpp/glass.h
         cpp/globalshortcuts.cpp cpp/globalshortcuts.h
         cpp/jobaggregator.cpp cpp/jobaggregator.h
+        cpp/ngclips.cpp cpp/ngclips.h
         cpp/nghistory.cpp cpp/nghistory.h
         cpp/ngjobbridge.cpp cpp/ngjobbridge.h
         cpp/ngnotifyapplet.cpp cpp/ngnotifyapplet.h
@@ -88,6 +89,7 @@ target_link_libraries(org.morzilla.ngnotify PRIVATE
     Qt6::DBus
     Qt6::Gui
     Qt6::Quick
+    Qt6::Sql
     Qt6::Widgets
     KF6::ConfigGui
     KF6::CoreAddons

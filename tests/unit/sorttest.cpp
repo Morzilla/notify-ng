@@ -100,7 +100,18 @@ private Q_SLOTS:
         row(u"Posta"_s, u"Il tuo PIN è: 2024"_s, QString());
         row(u"Posta"_s, u"Il tuo codice di accesso è 2024"_s, u"2024"_s);
         row(u"Inserisci il codice per entrare."_s, u"482913"_s, u"482913"_s);
+        row(u"Banca"_s, u"Codice OTP: 48 29 13"_s, u"482913"_s);
+        row(u"Steam"_s, u"Il tuo codice di accesso è F7K2Q"_s, u"F7K2Q"_s);
+        row(u"Discord"_s, u"Your verification code is A4C-9KQ."_s, u"A4C-9KQ"_s);
+        row(u"Codice"_s, u"X7K29Q"_s, u"X7K29Q"_s);
         // not a code to log in with
+        row(u"Negozio"_s, u"Codice sconto: NATALE25"_s, QString());
+        row(u"Treno"_s, u"Codice prenotazione: F7K2QX"_s, QString());
+        row(u"Agenzia"_s, u"Codice fiscale: RSSMRA80A01H501U"_s, QString());
+        row(u"Codice"_s, u"QT6 è pronto"_s, QString());
+        row(u"Codice"_s, u"Il codice è pronto per MP4-2000"_s, QString());
+        row(u"Lavoro"_s, u"Codice del progetto KDE6PLASMA rivisto"_s, QString());
+        row(u"Telefono"_s, u"Codice inviato al 33 48 29 13 77"_s, QString());
         row(u"Negozio"_s, u"Il tuo ordine 482913 è partito"_s, QString());
         row(u"Negozio"_s, u"Codice ordine: 482913"_s, QString());
         row(u"Negozio"_s, u"Codice cliente 1234567"_s, QString());
@@ -134,6 +145,8 @@ private Q_SLOTS:
         const QString again = Codes::masked(text, Codes::written({}, text));
         QCOMPARE(Codes::masked(again, Codes::written({}, again)), again);
         QCOMPARE(Codes::masked(u"ordine 482913"_s, {}), u"ordine 482913"_s);
+        const QString mixed = u"Il tuo codice è A4C-9KQ, stanza 49"_s;
+        QCOMPARE(Codes::masked(mixed, Codes::written({}, mixed)), u"Il tuo codice è •••-•••, stanza 49"_s);
     }
 
     void moments_data()

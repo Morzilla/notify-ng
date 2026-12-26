@@ -37,14 +37,16 @@ QtObject {
     onLastReadChanged: Qt.callLater(number)
     function number() {
         let wait = 0;
+        // (looked up once: there can be hundreds of entries)
+        const read = lastRead.getTime();
         // (what came back is new as well. Plasma keeps the notification that said so out of the history, as one of a program it does not
         // know, unless the settings say otherwise: then that is counted below)
-        const back = NgHistory.entries.filter(e => e.back > lastRead.getTime()), said = back.map(e => e.bell);
+        const back = NgHistory.entries.filter(e => e.back > read), said = back.map(e => e.bell);
         let come = back.length;
         for (let i = 0; i < count; ++i) {
             const row = at(i);
             if (row && !row.isJob && !(row.isTransient && row.notifyRcName === "libnotificationmanager")) {
-                come += !said.includes(row.key) && row.isOver && !row.isRead && (row.when > lastRead.getTime() || row.key in missed) ? 1 : 0;
+                come += !said.includes(row.key) && row.isOver && !row.isRead && (row.when > read || row.key in missed) ? 1 : 0;
                 wait += row.isPressing ? 1 : 0;
             }
         }
@@ -334,6 +336,7 @@ QtObject {
             readonly property bool isHushed: wasAddedDuringInhibition && when >= root.quietSince
             // the entry that this one says is back (see NgHistory.ring): it is not one itself
             readonly property string returned: String((hints ?? {})["x-ng-entry"] ?? "")
+            // which of its events its program says it is
             readonly property string event: String((hints ?? {})["x-kde-eventId"] ?? "")
             // What sorts it and tells whether it is private, as an entry of the history has them (NgHistory.categoryOf, asksFirst)
             readonly property var facts: ({

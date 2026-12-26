@@ -15,6 +15,8 @@ MouseArea {
     // (its `page`)
     required property Item owner
     property url url
+    // of one of the clipboard's: it is pulled out as a picture, not as Klipper's own file
+    property string uuid
     property point begun
     property bool gone: false
 
@@ -31,6 +33,10 @@ MouseArea {
     onPositionChanged: mouse => {
         if (pressed && !gone && Math.hypot(mouse.x - begun.x, mouse.y - begun.y) >= Application.styleHints.startDragDistance) {
             gone = true;
+            if (uuid) {
+                NgClips.drag(parent, uuid, url);
+                return;
+            }
             parent.grabToImage(result => {
                 DragHelper.startDrag(pull.owner.page, pull.url, result.image);
             }, Qt.size(NgLook.px(168), NgLook.px(168) * height / width));

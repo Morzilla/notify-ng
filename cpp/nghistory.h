@@ -84,6 +84,8 @@ public:
     Q_INVOKABLE void act(const QString &id, const QString &action);
     Q_INVOKABLE void dismiss(const QString &id);
     Q_INVOKABLE void dismissAll(const QStringList &ids);
+    // one capture of an entry that stands for several
+    Q_INVOKABLE void drop(const QString &id, double at);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void setRule(const QString &name, const QVariant &value);
 

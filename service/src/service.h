@@ -24,6 +24,7 @@
  *   Act(s id, s action) -> s   "raise": the limit of an entry, with the administrator's password. "done", "cancelled" or "failed: why"
  *   Dismiss(s id)          take an entry away; one still open is not told again until it went well once
  *   DismissAll(as ids)     the same for many at once
+ *   Drop(s id, x at)       one capture of an entry that stands for several, by its moment (one that is not among its shots: one less)
  *   Clear()                everything but what is open
  *   SetRule(s name, v)     days, solvedHours, keepText, keepSilent, keepChosen
  *
@@ -55,6 +56,7 @@ public Q_SLOTS:
     QString Act(const QString &id, const QString &action);
     void Dismiss(const QString &id);
     void DismissAll(const QStringList &ids);
+    void Drop(const QString &id, qlonglong at);
     void Clear();
     void SetRule(const QString &name, const QDBusVariant &value);
     QString Pin(const QString &which, bool on, const QString &words);

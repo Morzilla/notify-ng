@@ -22,7 +22,7 @@ QStringList Codes::written(const QString &title, const QString &text)
     // (a long text is not a code's)
     const QString all = title.left(300) + u'\n' + text.left(2000);
     static const QRegularExpression s_number(
-        u"(?<![\\p{L}\\d.,/:#€$£+_])(?<!\\d[ -])(?:[A-Z]{1,3}-)?(?:\\d{3}[ \\x{a0}-]\\d{3}|\\d{4}[ \\x{a0}-]\\d{4}|\\d{4,8})(?![\\p{L}\\d_]|[ -]?\\d|[.,:/]\\d|\\s?(?i:[€$£%°]|euro?\\b|usd\\b|[kmgt]i?b\\b|km\\b|kwh?\\b))"_s,
+        u"(?<![\\p{L}\\d.,/:#€$£+_])(?<!\\d[ -])(?:[A-Z]{1,3}-)?(?:\\d{2}[ \\x{a0}]\\d{2}[ \\x{a0}]\\d{2}|\\d{3}[ \\x{a0}-]\\d{3}|\\d{4}[ \\x{a0}-]\\d{4}|\\d{4,8})(?![\\p{L}\\d_]|[ -]?\\d|[.,:/]\\d|\\s?(?i:[€$£%°]|euro?\\b|usd\\b|[kmgt]i?b\\b|km\\b|kwh?\\b))"_s,
         QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression s_weak = words(u"\\b(?:codic[ei]|codes?|pin|password|token|código|codigo)\\b"_s);
     static const QRegularExpression s_strong = words(
@@ -82,7 +82,23 @@ QStringList Codes::written(const QString &title, const QString &text)
             codes.append(match.captured());
         }
     }
+    // With letters in it ("F7K2Q", "A4C-9KQ") it is one only right after the word that says so
+    static const QRegularExpression s_mixed(
+        u"^\\W{0,3}(?:(?:è|is|e['’])\\W{1,3})?(?-i:((?=[A-Z-]*\\d)(?=[\\d-]*[A-Z])[A-Z\\d]{3,8}(?:-[A-Z\\d]{3,5})?))(?![\\p{L}\\d_-]|[.,:/]\\w)"_s, QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    for (const Word &word : std::as_const(found)) {
+        const QString code = s_mixed.match(all.mid(word.to, 30)).captured(1);
+        if (code.size() >= 5 && !codes.contains(code)) {
+            codes.append(code);
+        }
+    }
     return codes;
+}
+
+// (a "G-" before the digits is not a part of it)
+static bool isMixed(const QString &code)
+{
+    static const QRegularExpression s_plain(u"^(?:[A-Z]{1,3}-)?[\\d \\x{a0}-]+$"_s);
+    return !s_plain.match(code).hasMatch();
 }
 
 static QString digits(const QString &code)
@@ -98,18 +114,23 @@ static QString digits(const QString &code)
 
 QString Codes::first(const QString &title, const QString &text)
 {
-    return digits(written(title, text).value(0));
+    const QString code = written(title, text).value(0);
+    return isMixed(code) ? code : digits(code);
 }
 
 QString Codes::masked(const QString &text, const QStringList &written)
 {
     QString masked = text;
     for (const QString &code : written) {
+        const bool mixed = isMixed(code);
         QString dots = code;
         for (QChar &c : dots) {
-            c = c.isDigit() ? u'•' : c;
+            c = c.isDigit() || (mixed && c.isLetter()) ? u'•' : c;
         }
         masked.replace(code, dots);
+        if (mixed) {
+            continue;
+        }
         // (also where it is written without the space)
         const QString only = digits(code);
         masked.replace(only, QString(only.size(), u'•'));

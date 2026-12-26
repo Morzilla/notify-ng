@@ -58,9 +58,13 @@ FocusScope {
     function seek() {
         column.seek();
         search.enter();
+        // (a page that closes gives the keyboard back to the list)
+        Qt.callLater(search.enter);
     }
     Keys.onEscapePressed: {
-        if (column.sift.seeking) {
+        if (column.browsing) {
+            column.browsing = false;
+        } else if (column.sift.seeking) {
             column.endSeek();
         } else if (column.keeping) {
             column.keeping = false;
@@ -127,8 +131,8 @@ FocusScope {
             }
             spacing: NgLook.px(2)
             // (its place stays, the search is there)
-            opacity: column.sift.seeking ? 0 : 1
-            enabled: !column.sift.seeking
+            opacity: search.visible ? 0 : 1
+            enabled: !search.visible
 
             NgLabel {
                 Layout.fillWidth: true
@@ -144,7 +148,7 @@ FocusScope {
             NgButton {
                 round: true
                 bare: true
-                visible: !column.empty && !column.keeping
+                visible: !column.empty && !column.aside
                 symbol: "sign-search"
                 text: NgHistory.t("Search", "Cerca")
                 hint: "Ctrl+F"
@@ -153,7 +157,7 @@ FocusScope {
             NgButton {
                 round: true
                 bare: true
-                visible: column.clearable > 0 && !column.keeping
+                visible: column.clearable > 0 && !column.aside
                 symbol: "edit-clear-history-symbolic"
                 // (what still waits for him stays)
                 text: NgHistory.t("Clear what is over", "Togli quello che è finito") + (column.sift.active ? ", " + NgHistory.t("only those you see", "solo di quelle che vedi") : "")
@@ -194,7 +198,7 @@ FocusScope {
 
         NgSearch {
             id: search
-            visible: column.sift.seeking
+            visible: column.sift.seeking && !column.browsing
             enabled: visible
             anchors {
                 left: head.left
@@ -202,8 +206,13 @@ FocusScope {
                 leftMargin: -NgLook.px(6)
                 verticalCenter: head.verticalCenter
             }
-            onVisibleChanged: if (!visible) {
-                text = "";
+            Connections {
+                target: column.sift
+                function onSeekingChanged() {
+                    if (!column.sift.seeking) {
+                        search.text = "";
+                    }
+                }
             }
             onAsked: words => column.lookFor(words)
             onEnded: column.endSeek()
