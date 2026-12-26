@@ -1,6 +1,11 @@
 # Notify NG
 
-What Plasma notifies, in the look of NG. Two things live here:
+A notification centre for KDE Plasma 6: a bell in the panel that opens a column with what goes on now and a timeline of what
+was notified. Part of the NG desktop.
+
+![The column: the timeline and the page of the captures, dark and light](docs/column.png)
+
+Two things live here:
 
 - **`org.morzilla.ngnotify`**, a Plasma applet (`CMakeLists.txt`): a bell in the panel that opens a column at the side of
   the screen, from the top to the panel. At the top what goes on now and what waits to be solved, under it the history, at the
@@ -44,8 +49,29 @@ In one plasmashell there is one notification server, that of Plasma's library, w
 twice are popups and bells, so Plasma's applet is stopped in every system tray while this one is in a panel
 (`cpp/stocknotifications.*`). Nothing of it is written in the settings: taken away, or uninstalled, Plasma's applet is back.
 
+## What it keeps
+
+The history stays on this computer, in `~/.local/state/ng-notify/history.json`. The texts of chats and mails are not written
+there. Pictures copied to the clipboard are read from Klipper's own history; no copies are made.
+
 ## Building
 
-    cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
+Needs Qt 6.10, KDE Frameworks 6.30, LayerShellQt and Plasma 6.8 (development files), and Qt's SQLite driver to run.
 
-It uses Plasma's library of the notifications: it is to be built again for every version of Plasma (this is for 6.8).
+    cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
+    sudo cmake --install build
+
+It uses Plasma's library of the notifications, so it is to be built again for every version of Plasma. The tests of the service
+run with `python3 service/tests/run.py build/bin/ng-notifyd`. The scripts in `tests/` and `push.sh` belong to one computer's test bench: they are here for
+reference and have its paths in them.
+
+## State
+
+Early: used on one computer (Fedora 45, Plasma 6.8.4), otherwise tested in hidden sessions. There are no packages yet. Texts are in
+Italian and English. Categories, filters, pinning and putting off are being made on the branch `column-categories`, which is
+not finished.
+
+## Licence
+
+Parts come from KDE's Plasma Workspace and keep their authors and licences, as each file says. What is new is
+GPL-2.0-or-later. The texts are in `LICENSES`.
