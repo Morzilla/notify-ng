@@ -131,6 +131,7 @@ Item {
 
             PlasmaComponents3.Button {
                 id: menuButton
+                Kirigami.Theme.textColor: Notifications.NgLook.ink
                 Layout.alignment: Qt.AlignTop
                 Accessible.name: tooltip.text
                 icon.name: "application-menu"

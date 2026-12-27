@@ -58,6 +58,7 @@ plasma_add_applet(org.morzilla.ngnotify
         cpp/notificationwindow.cpp cpp/notificationwindow.h
         cpp/roundwindow.cpp cpp/roundwindow.h
         cpp/stocknotifications.cpp cpp/stocknotifications.h
+        cpp/themeaccent.cpp cpp/themeaccent.h
         cpp/thumbnailer.cpp cpp/thumbnailer.h
         cpp/windowshape.cpp cpp/windowshape.h
 )

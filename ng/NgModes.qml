@@ -28,15 +28,14 @@ Rectangle {
     Accessible.role: Accessible.Grouping
     Accessible.name: NgHistory.t("Where the column lies", "Dove sta la colonna")
 
-    Rectangle {
+    NgSelection {
         x: modes.reserves ? parent.width - width - y : y
         y: NgLook.px(3)
         width: parent.width / 2 - y
         height: parent.height - 2 * y
         radius: height / 2
-        color: NgLook.pillOn
-        border.width: 1
-        border.color: NgLook.chosenRim
+        from: NgLook.pillOn
+        to: NgLook.pillOnEnd
         Behavior on x {
             NumberAnimation {
                 duration: Kirigami.Units.shortDuration

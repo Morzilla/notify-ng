@@ -38,9 +38,13 @@ T.AbstractButton {
     PC3.ToolTip.visible: PC3.ToolTip.text.length > 0 && hovered && enabled && !down
     PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
 
-    background: Rectangle {
+    background: NgSelection {
+        function shown(of: color): color {
+            return button.strong ? (button.hovered ? Qt.alpha(of, Math.min(1, of.a + 0.14)) : of) : button.hovered || button.down ? NgLook.chosen : button.bare ? "transparent" : NgLook.control;
+        }
         radius: height / 2
-        color: button.strong ? (button.hovered ? Qt.alpha(NgLook.pillOn, Math.min(1, NgLook.pillOn.a + 0.14)) : NgLook.pillOn) : button.hovered || button.down ? NgLook.chosen : button.bare ? "transparent" : NgLook.control
+        from: shown(NgLook.pillOn)
+        to: shown(NgLook.pillOnEnd)
         border.width: button.visualFocus ? Math.max(1, NgLook.px(1.5)) : button.bare ? 0 : 1
         border.color: button.visualFocus ? NgLook.chosenEdge : NgLook.rim
     }
@@ -65,7 +69,8 @@ T.AbstractButton {
                 visible: !button.round && text.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.text
-                color: button.bare ? NgLook.accent : NgLook.ink
+                // (on the ground it gets under the pointer the accent could not be read in every colour)
+                color: button.bare && !button.hovered && !button.down ? NgLook.accent : NgLook.ink
                 font.pixelSize: NgLook.px(12.5)
                 font.weight: button.strong ? Font.DemiBold : Font.Normal
             }

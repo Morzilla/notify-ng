@@ -70,6 +70,31 @@ NotificationsApplet.NotificationWindow {
         hoverEnabled: true
         onPressed: wantsFocus = true
 
+        // NG: the glass of the column, in the accent: on the style's alone the texts could not be read over a white window
+        NotificationsApplet.WindowShape {
+            id: ngShape
+            imagePath: "dialogs/background"
+        }
+        NotificationsApplet.GlassLight {
+            readonly property var look: NotificationsApplet.NgLook
+            x: -notificationPopup.leftPadding
+            y: -notificationPopup.topPadding
+            width: notificationPopup.width
+            height: notificationPopup.height
+            radius: ngShape.radius
+            zoom: look.zoom
+            ground: look.veil
+            groundEnd: look.veilEnd
+            mirrored: NotificationsApplet.ThemeAccent.accentRight
+            sky: look.sky
+            glow: look.glow
+            dusk: look.dusk
+            // (the colours are known only to what stands in a window: until the column is made, a popup lends its own)
+            Component.onCompleted: if (!look.around) {
+                look.around = focusListener;
+            }
+        }
+
         // NG: a job stands apart from the other notifications: a glow of the accent from its top left corner and an
         // edge of it all round. Drawn over the whole popup, its frame's padding too, cut to the frame's corners
         // (Breeze NG's popups: 14 px).
@@ -113,8 +138,8 @@ NotificationsApplet.NotificationWindow {
                         centerRadius: Math.max(ngJobLook.width * 0.7, 1)
                         focalX: 0
                         focalY: 0
-                        GradientStop { position: 0; color: Qt.alpha(ngJobLook.accent, 0.34) }
-                        GradientStop { position: 0.55; color: Qt.alpha(ngJobLook.accent, 0.1) }
+                        GradientStop { position: 0; color: Qt.alpha(ngJobLook.accent, 0.16) }
+                        GradientStop { position: 0.55; color: Qt.alpha(ngJobLook.accent, 0.05) }
                         GradientStop { position: 1; color: "transparent" }
                     }
                     startX: 0; startY: 0
@@ -184,6 +209,11 @@ NotificationsApplet.NotificationWindow {
         }
 
         DraggableDelegate {
+            // NG: the letters of the column, that can be read on its glass (the scheme's are for plain grounds)
+            Kirigami.Theme.inherit: false
+            Kirigami.Theme.colorSet: focusListener.Kirigami.Theme.colorSet
+            Kirigami.Theme.textColor: NotificationsApplet.NgLook.ink
+            Kirigami.Theme.linkColor: NotificationsApplet.NgLook.accent
             anchors {
                 fill: parent
                 topMargin: notificationPopup.modelInterface.closable || notificationPopup.modelInterface.dismissable || notificationPopup.modelInterface.configurable ? -notificationPopup.topPadding : 0

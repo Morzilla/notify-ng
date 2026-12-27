@@ -12,6 +12,8 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 
+import plasma.applet.org.morzilla.ngnotify as Notifications
+
 PlasmaComponents3.StackView {
     id: actionContainer
 
@@ -116,6 +118,8 @@ PlasmaComponents3.StackView {
                 Layout.leftMargin: index > 0 ? Kirigami.Units.smallSpacing : 0
 
                 flat: false
+                // NG: (a button has the scheme's own colours, not those of the popup)
+                Kirigami.Theme.textColor: Notifications.NgLook.ink
                 // why does it spit "cannot assign undefined to string" when a notification becomes expired?
                 text: label || ""
 

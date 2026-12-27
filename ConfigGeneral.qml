@@ -27,10 +27,16 @@ KCM.SimpleKCM {
 
     readonly property bool dark: Notifications.NgLook.light(Kirigami.Theme.textColor) > Notifications.NgLook.light(Kirigami.Theme.backgroundColor)
 
-    // (on a dark ground the highlight itself is hardly lighter than it)
-    readonly property color accent: {
-        const base = Kirigami.Theme.highlightColor;
-        return dark ? Qt.hsla(Math.max(0, base.hslHue), base.hslSaturation < 0.08 ? 0 : 0.85, 0.76, 1) : base;
+    // (as bright to the eye in every accent: the highlight itself can be hardly lighter, or darker, than the ground)
+    readonly property color base: Kirigami.Theme.highlightColor
+    readonly property color accent: shade(Notifications.NgLook.hueOf(base))
+    readonly property color second: shade(Notifications.NgLook.otherHue(Notifications.NgLook.hueOf(base), 0.17))
+    // white with a tenth of the accent in it
+    readonly property color frost: Notifications.NgLook.mix(Qt.rgba(1, 1, 1, 1), Qt.hsla(Notifications.NgLook.hueOf(base), Notifications.NgLook.fillOf(base), 0.52, 1), 0.9)
+    readonly property color tray: dark ? Qt.hsla(Notifications.NgLook.hueOf(base), Notifications.NgLook.fillOf(base), 0.92, 0.07) : Qt.alpha(frost, 0.5)
+
+    function shade(hue: real): color {
+        return Notifications.NgLook.lit(hue, Notifications.NgLook.fillOf(base), dark ? 0.45 : 0.17, 1);
     }
 
     function t(english: string, italian: string): string {
@@ -39,7 +45,7 @@ KCM.SimpleKCM {
 
     component Tray: Rectangle {
         radius: Kirigami.Units.gridUnit
-        color: root.dark ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : Qt.rgba(1, 1, 1, 0.5)
+        color: root.tray
         border.width: 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, root.dark ? 0.14 : 0.1)
     }
@@ -59,7 +65,20 @@ KCM.SimpleKCM {
         Accessible.name: text
         Accessible.description: note
         background: Tray {
-            color: way.checked ? Qt.alpha(root.accent, 0.18) : way.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.1) : root.dark ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : Qt.rgba(1, 1, 1, 0.5)
+            color: way.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.1) : root.tray
+            gradient: way.checked ? chosen : null
+            Gradient {
+                id: chosen
+                orientation: Gradient.Horizontal
+                GradientStop {
+                    position: 0
+                    color: Qt.alpha(root.accent, 0.2)
+                }
+                GradientStop {
+                    position: 1
+                    color: Qt.alpha(root.second, 0.2)
+                }
+            }
             border.width: way.checked || way.visualFocus ? 2 : 1
             border.color: way.visualFocus ? Kirigami.Theme.textColor : way.checked ? root.accent : Qt.alpha(Kirigami.Theme.textColor, root.dark ? 0.14 : 0.1)
         }

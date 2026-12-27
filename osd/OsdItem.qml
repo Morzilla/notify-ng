@@ -6,8 +6,10 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
+import QtCore
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
@@ -37,6 +39,28 @@ RowLayout {
     // the accent the Plasma style fills its bars with (the scheme's hover colour, as the notifications NG)
     readonly property color accent: Kirigami.Theme.hoverColor
     readonly property real value: Number(root.osdValue) || 0
+    // The other end of the band: the second colour of Breeze NG's settings, or, if none was chosen or it is too close to
+    // the accent, the next hue (Helper::auroraSecondHue). They are read whenever it comes up: this file has no engine of its own
+    property color chosenSecond: "transparent"
+    readonly property color second: {
+        const own = chosenSecond.a > 0 && chosenSecond.hslHue >= 0, apart = Math.abs(chosenSecond.hslHue - accent.hslHue);
+        const hue = own && Math.min(apart, 1 - apart) > 0.05 ? chosenSecond.hslHue : (Math.max(0, accent.hslHue) + 0.17) % 1;
+        return Qt.hsla(hue, accent.hslSaturation, accent.hslLightness, 1);
+    }
+    Settings {
+        id: breeze
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/breezengrc"
+        category: "Common"
+    }
+    function readSecond() {
+        breeze.sync();
+        const name = String(breeze.value("AuroraSecondAccent", ""));
+        chosenSecond = /^#[0-9a-f]{6}$/i.test(name) ? name : "transparent";
+    }
+    Component.onCompleted: readSecond()
+    Window.onVisibilityChanged: if (Window.visibility !== Window.Hidden) {
+        readSecond();
+    }
 
     function formatPercent(number) {
         return i18nc("Percentage value", "%1%", number);
@@ -44,14 +68,33 @@ RowLayout {
 
     spacing: Kirigami.Units.largeSpacing
 
-    Kirigami.Icon {
-        id: iconItem
-        Layout.leftMargin: Kirigami.Units.largeSpacing
-        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
-        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+    // (2026-12-20, "anche le notifiche OSD falle più belline": the icon on a round badge in the gradient of the two
+    // colours, a thicker band with a soft light under what is filled, the value in the text's colour, which the accent
+    // on the accent-tinted bar was not)
+    Rectangle {
+        id: badge
+        Layout.leftMargin: Kirigami.Units.smallSpacing
+        Layout.topMargin: Kirigami.Units.smallSpacing
+        Layout.bottomMargin: Kirigami.Units.smallSpacing
         Layout.alignment: Qt.AlignVCenter
-        source: root.icon + (Application.layoutDirection === Qt.RightToLeft ? "-rtl" : "")
-        visible: valid
+        visible: iconItem.valid
+        implicitWidth: Kirigami.Units.iconSizes.medium + Kirigami.Units.smallSpacing * 2
+        implicitHeight: implicitWidth
+        radius: width / 2
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: root.accent }
+            GradientStop { position: 1; color: root.second }
+        }
+        Kirigami.Icon {
+            id: iconItem
+            anchors.centerIn: parent
+            width: Kirigami.Units.iconSizes.smallMedium
+            height: width
+            source: root.icon + (Application.layoutDirection === Qt.RightToLeft ? "-rtl" : "")
+            color: "white"
+            isMask: true
+        }
     }
 
     // a message alone (no value): as before, a heading
@@ -59,10 +102,10 @@ RowLayout {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.smallSpacing
         Layout.bottomMargin: Kirigami.Units.smallSpacing
-        Layout.leftMargin: iconItem.valid ? 0 : Kirigami.Units.largeSpacing
+        Layout.leftMargin: badge.visible ? 0 : Kirigami.Units.largeSpacing
         Layout.rightMargin: Kirigami.Units.largeSpacing
         level: 4
-        horizontalAlignment: iconItem.valid ? Text.AlignLeft : Text.AlignHCenter
+        horizontalAlignment: badge.visible ? Text.AlignLeft : Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         textFormat: Text.PlainText
         wrapMode: Text.NoWrap
@@ -94,18 +137,40 @@ RowLayout {
         Item {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            implicitHeight: 6
+            implicitHeight: 8
             Rectangle {
                 anchors.fill: parent
                 radius: height / 2
-                color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.14)
+            }
+            // a soft light under the filled part
+            Rectangle {
+                x: -2
+                y: -2
+                height: parent.height + 4
+                radius: height / 2
+                width: fill.width + 4
+                visible: fill.width > 0 && root.value <= 100
+                opacity: 0.35
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: root.accent }
+                    GradientStop { position: 1; color: root.second }
+                }
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    blurEnabled: true
+                    blur: 0.6
+                    blurMax: 16
+                }
             }
             Rectangle {
+                id: fill
                 height: parent.height
                 radius: height / 2
                 width: Math.round(parent.width * Math.min(1, Math.max(0, root.value / Math.max(1, root.osdMaxValue))))
                 color: root.value > 125 ? Kirigami.Theme.negativeTextColor : root.value > 100 ? Kirigami.Theme.neutralTextColor : root.accent
-                // (up to 100 %: a gradient from the accent to the next hue, as Breeze NG's sliders; it spans the whole
+                // (up to 100 %: a gradient from the accent to the second colour, as Breeze NG's sliders; it spans the whole
                 // band, half way half of it shows)
                 gradient: root.value > 100 ? null : bandGradient
                 Gradient {
@@ -114,7 +179,7 @@ RowLayout {
                     GradientStop { position: 0; color: root.accent }
                     GradientStop {
                         position: Math.max(0.01, root.osdMaxValue / Math.max(1, root.value))
-                        color: Qt.hsla((root.accent.hslHue + 0.17) % 1, root.accent.hslSaturation, root.accent.hslLightness, 1)
+                        color: root.second
                     }
                 }
                 Behavior on width {
@@ -145,6 +210,6 @@ RowLayout {
         font.weight: Font.Bold
         font.features: Object.assign({}, Kirigami.Theme.defaultFont.features, { "tnum": 1 })
         // (a subtle sign that the volume might be dangerously high, as plasma-pa's ListItemBase and VolumeSlider)
-        color: root.value > 125 ? Kirigami.Theme.negativeTextColor : root.value > 100 ? Kirigami.Theme.neutralTextColor : root.accent
+        color: root.value > 125 ? Kirigami.Theme.negativeTextColor : root.value > 100 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
     }
 }

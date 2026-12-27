@@ -33,7 +33,8 @@ Rectangle {
         verticalAlignment: TextInput.AlignVCenter
         clip: true
         color: NgLook.ink
-        selectionColor: NgLook.first
+        selectionColor: NgLook.plateFirst
+        selectedTextColor: "white"
         font.family: NgLook.family
         font.pixelSize: NgLook.px(13)
         activeFocusOnTab: true

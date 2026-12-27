@@ -34,6 +34,8 @@ RowLayout {
     }
     PlasmaComponents3.TextField {
         id: replyTextField
+        color: Notifications.NgLook.ink
+        placeholderTextColor: Notifications.NgLook.soft
         Layout.fillWidth: true
         placeholderText: replyRow.modelInterface.replyPlaceholderText
                          || i18ndc("plasma_applet_org.kde.plasma.notifications", "Text field placeholder", "Type a reply…")
@@ -61,6 +63,7 @@ RowLayout {
 
     PlasmaComponents3.Button {
         id: replyButton
+        Kirigami.Theme.textColor: Notifications.NgLook.ink
         icon.name: replyRow.modelInterface.replySubmitButtonIconName || (mirrored ? "document-send-rtl" : "document-send")
         text: replyRow.modelInterface.replySubmitButtonText
               || i18ndc("plasma_applet_org.kde.plasma.notifications", "@action:button", "Send")

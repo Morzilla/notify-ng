@@ -38,13 +38,14 @@ T.AbstractButton {
             height: 1
             color: NgLook.line
         }
-        Rectangle {
+        NgSelection {
             anchors.fill: parent
             anchors.topMargin: line.topPadding
+            visible: line.hovered || line.visualFocus || line.down
             radius: NgLook.px(10)
-            color: line.hovered || line.visualFocus || line.down ? NgLook.pillOn : "transparent"
-            border.width: line.visualFocus ? Math.max(1, NgLook.px(1.5)) : 0
-            border.color: NgLook.chosenEdge
+            from: NgLook.pillOn
+            to: NgLook.pillOnEnd
+            edged: line.visualFocus
         }
     }
     contentItem: Item {
@@ -89,13 +90,14 @@ T.AbstractButton {
                 color: line.what.mark === "check" ? NgLook.ink : NgLook.soft
                 roundToIconSize: false
             }
-            Rectangle {
+            NgSelection {
                 visible: line.what.box !== undefined
                 anchors.verticalCenter: parent.verticalCenter
                 width: NgLook.px(17)
                 height: width
                 radius: NgLook.px(5)
-                color: line.what.box ? NgLook.pillOn : "transparent"
+                from: line.what.box ? NgLook.pillOn : "transparent"
+                to: line.what.box ? NgLook.pillOnEnd : "transparent"
                 border.width: Math.max(1, NgLook.px(1.5))
                 border.color: line.what.box ? NgLook.accent : NgLook.soft
                 Kirigami.Icon {

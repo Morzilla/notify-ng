@@ -97,6 +97,8 @@ FocusScope {
         zoom: NgLook.zoom
         // (the ground of the style is not painted then: it is added here)
         ground: round.active ? NgLook.over(NgLook.veil, shape.ground) : NgLook.veil
+        groundEnd: round.active ? NgLook.over(NgLook.veilEnd, shape.ground) : NgLook.veilEnd
+        mirrored: ThemeAccent.accentRight
         sky: NgLook.sky
         glow: NgLook.glow
         dusk: NgLook.dusk

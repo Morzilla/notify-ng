@@ -36,9 +36,11 @@ Row {
         PC3.ToolTip.text: text
         PC3.ToolTip.visible: hovered && !down && !acts.page.menuOpen
         PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
-        background: Rectangle {
+        background: NgSelection {
+            readonly property bool on: act.hovered || act.held || act.down
             radius: height / 2
-            color: act.hovered || act.held || act.down ? NgLook.pillOn : "transparent"
+            from: on ? NgLook.pillOn : "transparent"
+            to: on ? NgLook.pillOnEnd : "transparent"
             border.width: act.visualFocus ? Math.max(1, NgLook.px(1.5)) : 0
             border.color: NgLook.chosenEdge
         }

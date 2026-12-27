@@ -45,9 +45,15 @@ T.AbstractButton {
     PC3.ToolTip.visible: hint.length > 0 && hovered && !down
     PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
 
-    background: Rectangle {
+    background: NgSelection {
+        // (a category that is on keeps its own colour)
+        readonly property bool plain: Qt.colorEqual(chip.tint, NgLook.accent)
+        function shown(of: color): color {
+            return chip.on ? (plain ? of : NgLook.over(Qt.alpha(chip.tint, NgLook.dark ? 0.24 : 0.17), NgLook.control)) : chip.hovered || chip.down ? NgLook.hover : NgLook.control;
+        }
         radius: height / 2
-        color: chip.on ? NgLook.over(Qt.alpha(chip.tint, NgLook.dark ? 0.24 : 0.17), NgLook.control) : chip.hovered || chip.down ? NgLook.hover : NgLook.control
+        from: shown(NgLook.pillOn)
+        to: shown(NgLook.pillOnEnd)
         border.width: chip.visualFocus ? Math.max(1, NgLook.px(1.5)) : 1
         border.color: chip.visualFocus ? NgLook.chosenEdge : chip.on ? Qt.alpha(chip.tint, 0.8) : NgLook.rim
     }

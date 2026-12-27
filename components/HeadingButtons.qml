@@ -59,7 +59,8 @@ RowLayout {
         property string agoText: ""
         visible: text !== ""
         level: 5
-        opacity: 0.9
+        // NG: (its heading has the scheme's colours for headings, and a paler text could not be read on every accent)
+        color: Notifications.NgLook.ink
         wrapMode: Text.NoWrap
         text: generateRemainingText() || agoText
         textFormat: Text.PlainText
