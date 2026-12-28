@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QQmlEngine>
 #include <QTimer>
+#include <qqml.h>
 
 #include <KConfigGroup>
 
@@ -23,6 +24,7 @@ namespace NgNotify
 {
 
 static const QString s_stock = u"org.kde.plasma.notifications"_s;
+static const char s_module[] = "plasma.applet.org.kde.plasma.notifications";
 
 StockNotifications::StockNotifications(QObject *parent)
     : QObject(parent)
@@ -164,11 +166,15 @@ void StockNotifications::start()
 
 void StockNotifications::findGlobals()
 {
+    // Its QML has run too when it had been in a tray and was taken out before ours came: no tray tells of it then, and its
+    // popups came beside ours, in the corner of the screen. But QML knows its module's types from the first use on. (254: the
+    // version of a module that names none)
+    m_seen = m_seen || qmlTypeId(s_module, 254, 0, "NotificationWindow") >= 0;
     // (asked for when it is not there, it would be made)
     if (m_globals || !m_seen || !m_engine) {
         return;
     }
-    m_globals = m_engine->singletonInstance<QObject *>("plasma.applet.org.kde.plasma.notifications", "Globals");
+    m_globals = m_engine->singletonInstance<QObject *>(s_module, "Globals");
     if (m_globals) {
         Q_EMIT globalsChanged();
     }
