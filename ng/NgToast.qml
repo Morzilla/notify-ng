@@ -52,17 +52,8 @@ Rectangle {
     implicitHeight: NgLook.px(42)
     radius: height / 2
     border.width: 1
-    border.color: NgLook.rim
-    gradient: Gradient {
-        GradientStop {
-            position: 0
-            color: NgLook.popFirst
-        }
-        GradientStop {
-            position: 1
-            color: NgLook.popSecond
-        }
-    }
+    border.color: NgLook.popRim
+    color: NgLook.pop
     Accessible.role: Accessible.AlertMessage
     Accessible.name: text
 

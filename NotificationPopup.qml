@@ -70,29 +70,10 @@ NotificationsApplet.NotificationWindow {
         hoverEnabled: true
         onPressed: wantsFocus = true
 
-        // NG: the glass of the column, in the accent: on the style's alone the texts could not be read over a white window
-        NotificationsApplet.WindowShape {
-            id: ngShape
-            imagePath: "dialogs/background"
-        }
-        NotificationsApplet.GlassLight {
-            readonly property var look: NotificationsApplet.NgLook
-            x: -notificationPopup.leftPadding
-            y: -notificationPopup.topPadding
-            width: notificationPopup.width
-            height: notificationPopup.height
-            radius: ngShape.radius
-            zoom: look.zoom
-            ground: look.veil
-            groundEnd: look.veilEnd
-            mirrored: NotificationsApplet.ThemeAccent.accentRight
-            sky: look.sky
-            glow: look.glow
-            dusk: look.dusk
-            // (the colours are known only to what stands in a window: until the column is made, a popup lends its own)
-            Component.onCompleted: if (!look.around) {
-                look.around = focusListener;
-            }
+        // NG: its glass is the theme's own, that of the windows. (The colours of the column are known only to what stands in a
+        // window: until it is made, a popup lends its own)
+        Component.onCompleted: if (!NotificationsApplet.NgLook.around) {
+            NotificationsApplet.NgLook.around = focusListener;
         }
 
         // NG: a job stands apart from the other notifications: a glow of the accent from its top left corner and an

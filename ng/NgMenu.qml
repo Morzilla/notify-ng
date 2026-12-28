@@ -328,17 +328,8 @@ FocusScope {
         }
         radius: NgLook.px(14)
         border.width: 1
-        border.color: NgLook.rim
-        gradient: Gradient {
-            GradientStop {
-                position: 0
-                color: NgLook.popFirst
-            }
-            GradientStop {
-                position: 1
-                color: NgLook.popSecond
-            }
-        }
+        border.color: NgLook.popRim
+        color: NgLook.pop
         Accessible.role: menu.what === "ask" || menu.what === "when" ? Accessible.Dialog : Accessible.PopupMenu
         Accessible.name: title.text || NgHistory.t("Commands", "Comandi")
         // (a click between two lines does not close it)

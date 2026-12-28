@@ -29,6 +29,6 @@ Rectangle {
             color: selection.to
         }
     }
-    border.width: edged ? Math.max(1, NgLook.px(1.5)) : 1
-    border.color: edged ? NgLook.chosenEdge : NgLook.chosenRim
+    border.width: edged ? Math.max(1, NgLook.px(1.5)) : 0
+    border.color: NgLook.chosenEdge
 }

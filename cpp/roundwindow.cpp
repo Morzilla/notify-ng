@@ -42,6 +42,11 @@ bool RoundWindow::active() const
     return m_window && m_ground;
 }
 
+bool RoundWindow::blurred() const
+{
+    return m_blurred;
+}
+
 QRectF RoundWindow::outline() const
 {
     return m_outline;
@@ -111,6 +116,11 @@ void RoundWindow::shape()
     if (outline != m_outline) {
         m_outline = outline;
         Q_EMIT outlineChanged();
+    }
+    const bool blurred = m_theme.blurBehindEnabled() && KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind);
+    if (blurred != m_blurred) {
+        m_blurred = blurred;
+        Q_EMIT blurredChanged();
     }
     const QRegion region = regionOf(outline, m_radius, m_window->size());
     KWindowEffects::enableBlurBehind(m_window, m_theme.blurBehindEnabled(), region);

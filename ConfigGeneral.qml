@@ -31,9 +31,9 @@ KCM.SimpleKCM {
     readonly property color base: Kirigami.Theme.highlightColor
     readonly property color accent: shade(Notifications.NgLook.hueOf(base))
     readonly property color second: shade(Notifications.NgLook.otherHue(Notifications.NgLook.hueOf(base), 0.17))
-    // white with a tenth of the accent in it
-    readonly property color frost: Notifications.NgLook.mix(Qt.rgba(1, 1, 1, 1), Qt.hsla(Notifications.NgLook.hueOf(base), Notifications.NgLook.fillOf(base), 0.52, 1), 0.9)
-    readonly property color tray: dark ? Qt.hsla(Notifications.NgLook.hueOf(base), Notifications.NgLook.fillOf(base), 0.92, 0.07) : Qt.alpha(frost, 0.5)
+    // a card on the glass, as in the windows of the theme
+    readonly property color tray: Qt.rgba(1, 1, 1, dark ? 18 / 255 : 0.4)
+    readonly property color rim: Qt.rgba(1, 1, 1, dark ? 0.1 : 0.5)
 
     function shade(hue: real): color {
         return Notifications.NgLook.lit(hue, Notifications.NgLook.fillOf(base), dark ? 0.45 : 0.17, 1);
@@ -47,7 +47,7 @@ KCM.SimpleKCM {
         radius: Kirigami.Units.gridUnit
         color: root.tray
         border.width: 1
-        border.color: Qt.alpha(Kirigami.Theme.textColor, root.dark ? 0.14 : 0.1)
+        border.color: root.rim
     }
 
     // One of the two ways, with its picture
@@ -80,7 +80,7 @@ KCM.SimpleKCM {
                 }
             }
             border.width: way.checked || way.visualFocus ? 2 : 1
-            border.color: way.visualFocus ? Kirigami.Theme.textColor : way.checked ? root.accent : Qt.alpha(Kirigami.Theme.textColor, root.dark ? 0.14 : 0.1)
+            border.color: way.visualFocus ? Kirigami.Theme.textColor : way.checked ? root.accent : root.rim
         }
         contentItem: Item {
             ColumnLayout {

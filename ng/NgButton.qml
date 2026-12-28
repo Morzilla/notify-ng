@@ -40,13 +40,13 @@ T.AbstractButton {
 
     background: NgSelection {
         function shown(of: color): color {
-            return button.strong ? (button.hovered ? Qt.alpha(of, Math.min(1, of.a + 0.14)) : of) : button.hovered || button.down ? NgLook.chosen : button.bare ? "transparent" : NgLook.control;
+            return button.strong ? (button.hovered ? Qt.alpha(of, Math.min(1, of.a + 0.14)) : of) : button.hovered || button.down ? (button.bare ? NgLook.hover : NgLook.keyHover) : button.bare ? "transparent" : NgLook.key;
         }
         radius: height / 2
-        from: shown(NgLook.pillOn)
-        to: shown(NgLook.pillOnEnd)
-        border.width: button.visualFocus ? Math.max(1, NgLook.px(1.5)) : button.bare ? 0 : 1
-        border.color: button.visualFocus ? NgLook.chosenEdge : NgLook.rim
+        from: shown(NgLook.chosen)
+        to: shown(NgLook.chosenEnd)
+        border.width: button.visualFocus ? Math.max(1, NgLook.px(1.5)) : button.bare || button.strong ? 0 : 1
+        border.color: button.visualFocus ? NgLook.chosenEdge : NgLook.keyRim
     }
     contentItem: Item {
         Row {
@@ -60,7 +60,7 @@ T.AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 source: button.symbol.startsWith("sign-") ? NgHistory.sign(button.symbol) : button.symbol
                 isMask: true
-                color: NgLook.ink
+                color: button.strong ? NgLook.chosenInk : NgLook.ink
                 roundToIconSize: false
             }
             NgLabel {
@@ -69,8 +69,7 @@ T.AbstractButton {
                 visible: !button.round && text.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.text
-                // (on the ground it gets under the pointer the accent could not be read in every colour)
-                color: button.bare && !button.hovered && !button.down ? NgLook.accent : NgLook.ink
+                color: button.bare && !button.hovered && !button.down ? NgLook.accent : button.strong ? NgLook.chosenInk : NgLook.ink
                 font.pixelSize: NgLook.px(12.5)
                 font.weight: button.strong ? Font.DemiBold : Font.Normal
             }
@@ -81,7 +80,7 @@ T.AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 source: button.lock ? "lock-symbolic" : button.tail
                 isMask: true
-                color: NgLook.soft
+                color: button.strong ? NgLook.chosenInk : NgLook.soft
                 roundToIconSize: false
             }
         }

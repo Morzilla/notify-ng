@@ -6,15 +6,18 @@
 
 #include "glass.h"
 
+#include "auroralights.h"
+
+#include <QPainterPath>
 #include <QQuickWindow>
 #include <QSGImageNode>
-
-#include <array>
-#include <cmath>
 
 // (names of our own: Plasma's applet, in the same process, has the same classes)
 namespace NgNotify
 {
+
+// The lights are those of the windows (places, colours, strengths); only their reach is a little longer, for a softer shade
+static constexpr qreal s_reach = 1.1;
 
 GlassLight::GlassLight(QQuickItem *parent)
     : QQuickItem(parent)
@@ -45,102 +48,109 @@ void GlassLight::updatePolish()
     if (!window() || width() < 1 || height() < 1) {
         return;
     }
-    const qreal dpr = window()->effectiveDevicePixelRatio();
-    const qreal unit = m_zoom * dpr;
-    const QSize size(int(std::ceil(width() * dpr)), int(std::ceil(height() * dpr)));
-    const qreal reach = std::clamp(0.55 * size.width(), 260 * unit, 620 * unit);
-    const qreal here = m_mirrored ? size.width() : 0;
-    const qreal there = size.width() - here;
-    const QList<Light> lights{
-        {m_sky, QPointF(here, 0), QSizeF(reach, reach)},
-        {m_glow, QPointF(there, 0), QSizeF(reach, reach) * 0.8},
-        {m_dusk, QPointF(there, size.height()), QSizeF(reach, reach) * 0.9},
-    };
-    // (the ground turns with the lights: against it, the two colours would put each other out)
-    const bool turned = m_mirrored && m_groundEnd.isValid();
-    m_image = drawn(size, turned ? m_groundEnd : m_ground, lights, m_radius * dpr, turned ? m_ground : m_groundEnd);
+    m_image = drawn(size(), window()->effectiveDevicePixelRatio());
     m_new = true;
     update();
 }
 
-QImage GlassLight::drawn(QSize size, const QColor &ground, const QList<Light> &lights, qreal radius, const QColor &groundEnd)
+QImage GlassLight::drawn(QSizeF size, qreal dpr) const
 {
-    QImage image(size, QImage::Format_ARGB32_Premultiplied);
-    struct Lamp {
-        std::array<float, 4> c;
-        float x, y, w, h;
-    };
-    const auto numbers = [](const QColor &c) {
-        return std::array<float, 4>{c.redF(), c.greenF(), c.blueF(), c.alphaF()};
-    };
-    QList<Lamp> lamps;
-    for (const Light &light : lights) {
-        lamps.append({numbers(light.colour), float(light.at.x()), float(light.at.y()), float(1 / light.size.width()), float(1 / light.size.height())});
-    }
-    const int w = size.width();
-    const int h = size.height();
-    // (every line has the same ground, its colours multiplied by their cover)
-    std::vector<std::array<float, 4>> plain(w);
-    {
-        const std::array<float, 4> from = numbers(ground);
-        const std::array<float, 4> to = groundEnd.isValid() ? numbers(groundEnd) : from;
-        for (int x = 0; x < w; ++x) {
-            const float part = (float(x) + 0.5F) / float(w);
-            const float cover = from[3] + (to[3] - from[3]) * part;
-            for (int i = 0; i < 3; ++i) {
-                plain[x][i] = (from[i] + (to[i] - from[i]) * part) * cover;
-            }
-            plain[x][3] = cover;
+    QImage image((size * dpr).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    image.setDevicePixelRatio(dpr);
+    const QRectF rect(QPointF(0, 0), size);
+    QPainter painter(&image);
+    painter.fillRect(rect, m_sheet);
+
+    QList<QColor> washes;
+    for (const QColor &wash : {m_frost, m_tint}) {
+        if (wash.alpha() > 0) {
+            washes.append(wash);
         }
     }
-    std::vector<std::array<float, 4>> line(w);
-    quint32 seed = 0x9e3779b9;
-    const auto r = float(std::min<qreal>(radius, std::min(w, h) / 2.0));
-    for (int y = 0; y < h; ++y) {
-        line = plain;
-        for (auto lamp = lamps.crbegin(); lamp != lamps.crend(); ++lamp) {
-            const float dy = (float(y) + 0.5F - lamp->y) * lamp->h;
-            if (std::abs(dy) >= 1) {
-                continue;
-            }
-            const float reach = std::sqrt(1 - dy * dy) / lamp->w;
-            const int from = std::max(0, int(lamp->x - reach));
-            const int to = std::min(w, int(lamp->x + reach) + 1);
-            for (int x = from; x < to; ++x) {
-                const float dx = (float(x) + 0.5F - lamp->x) * lamp->w;
-                const float d = std::sqrt(dx * dx + dy * dy);
-                // (46 % of it is left at 45 % of the way, nothing at the end)
-                const float a = (d < 0.45F ? 1 - 1.2F * d : std::max(0.0F, 0.46F * (1 - d) / 0.55F)) * lamp->c[3];
-                std::array<float, 4> &p = line[x];
-                p[0] = lamp->c[0] * a + p[0] * (1 - a);
-                p[1] = lamp->c[1] * a + p[1] * (1 - a);
-                p[2] = lamp->c[2] * a + p[2] * (1 - a);
-                p[3] = a + p[3] * (1 - a);
-            }
-        }
-        auto *out = reinterpret_cast<QRgb *>(image.scanLine(y));
-        const bool rounded = float(y) < r || float(y) >= float(h) - r;
-        for (int x = 0; x < w; ++x) {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            // (the same grain in the three colours: a grey one, that nobody sees)
-            const float grain = float(seed & 0xffff) / 65536.0F;
-            const std::array<float, 4> &p = line[x];
-            float cover = 1;
-            if (rounded && (float(x) < r || float(x) >= float(w) - r)) {
-                const float cx = std::max({r - float(x) - 0.5F, float(x) + 0.5F - float(w) + r, 0.0F});
-                const float cy = std::max({r - float(y) - 0.5F, float(y) + 0.5F - float(h) + r, 0.0F});
-                cover = std::clamp(r + 0.5F - std::sqrt(cx * cx + cy * cy), 0.0F, 1.0F);
-            }
-            const int a = std::min(255, int(p[3] * cover * 255 + 0.5F));
-            const auto step = [&](float c) {
-                return std::min(a, int(c * cover * 255 + grain));
-            };
-            out[x] = qRgba(step(p[0]), step(p[1]), step(p[2]), a);
-        }
+    const qreal reach = s_reach * std::clamp(rect.width() * 0.55, 260.0, 620.0);
+    const QList<NgGlass::AuroraLight> lights{
+        {m_mirrored ? rect.topRight() : rect.topLeft(), reach, m_first, 0.52 * m_firstPower},
+        {m_mirrored ? rect.topLeft() : rect.topRight(), reach * 0.8, m_second, 0.36 * m_secondPower},
+        {m_mirrored ? rect.bottomLeft() : rect.bottomRight(), reach * 0.9, m_first, 0.32 * m_firstPower},
+    };
+    NgGlass::paintAuroraLights(&painter, rect, m_sheet, washes, lights, m_grain);
+    painter.setRenderHint(QPainter::Antialiasing);
+    if (!m_side.isEmpty()) {
+        painter.save();
+        paintSide(&painter);
+        painter.restore();
+    }
+    NgGlass::paintAuroraThickness(&painter, rect, Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge | Qt::TopEdge, 0, m_thickness, m_dark, 1, m_accent, m_secondAccent, m_radius);
+
+    if (m_radius > 0) {
+        // the corners are cut away
+        QPainterPath outside;
+        outside.addRect(rect.adjusted(-1, -1, 1, 1));
+        outside.addRoundedRect(rect, m_radius, m_radius);
+        painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+        painter.fillPath(outside, Qt::black);
     }
     return image;
+}
+
+// As DolphinDockWidget::paintNgGlass of Dolphin NG and Helper::renderPanelRelief of Breeze NG
+void GlassLight::paintSide(QPainter *painter) const
+{
+    painter->setClipRect(m_side);
+    painter->setPen(Qt::NoPen);
+    const auto fill = [&](const QBrush &brush) {
+        painter->setBrush(brush);
+        painter->drawRoundedRect(m_side, m_sideRadius, m_sideRadius);
+    };
+    const qreal cover = m_sheet.alphaF();
+    if (m_sideCover < cover - 0.005) {
+        painter->setCompositionMode(QPainter::CompositionMode_DestinationOut);
+        fill(QColor::fromRgbF(0, 0, 0, float(1 - m_sideCover / cover)));
+        painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
+    } else if (m_sideCover > cover + 0.005) {
+        QColor thicker = m_sheet;
+        thicker.setAlphaF(float((m_sideCover - cover) / (1 - cover)));
+        fill(thicker);
+    }
+    const auto down = [this](const QColor &top, const QColor &foot) {
+        QLinearGradient gradient(m_side.topLeft(), m_side.bottomLeft());
+        gradient.setColorAt(0, top);
+        gradient.setColorAt(1, foot);
+        return gradient;
+    };
+    fill(down(m_sideTop, m_sideFoot));
+    const auto line = [&](const QColor &colour) {
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(colour, 1));
+        painter->drawRoundedRect(m_side.adjusted(0.5, 0.5, -0.5, -0.5), std::max(0.0, m_sideRadius - 0.5), std::max(0.0, m_sideRadius - 0.5));
+        painter->setPen(Qt::NoPen);
+    };
+    if (m_sideEdge.alpha() > 0) {
+        line(m_sideEdge);
+    }
+    if (m_relief > 0) {
+        const auto white = [](qreal alpha) {
+            return QColor::fromRgbF(1, 1, 1, float(alpha));
+        };
+        const bool tinted = m_relief == 2;
+        QLinearGradient light = down(white(m_dark ? 0.065 : 0.5), tinted ? m_reliefTint : white(m_dark ? 0.035 : 0.3));
+        if (tinted) {
+            light.setColorAt(0.35, white(m_dark ? 0.05 : 0.42));
+        }
+        fill(light);
+        line(m_dark ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 18));
+        // the faint light along its upper edge
+        QColor bright = QColor(255, 255, 255, m_dark ? 18 : 190);
+        QLinearGradient top(m_side.topLeft(), m_side.topRight());
+        top.setColorAt(0.2, bright);
+        top.setColorAt(0.8, bright);
+        bright.setAlpha(0);
+        top.setColorAt(0, bright);
+        top.setColorAt(1, bright);
+        painter->setPen(QPen(QBrush(top), 1));
+        painter->drawLine(QPointF(m_side.left() + m_sideRadius, m_side.top() + 1.5), QPointF(m_side.right() - m_sideRadius, m_side.top() + 1.5));
+    }
 }
 
 QSGNode *GlassLight::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)

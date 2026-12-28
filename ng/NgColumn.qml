@@ -1670,16 +1670,7 @@ FocusScope {
         width: upButton.implicitWidth
         height: upButton.implicitHeight
         radius: height / 2
-        gradient: Gradient {
-            GradientStop {
-                position: 0
-                color: NgLook.popFirst
-            }
-            GradientStop {
-                position: 1
-                color: NgLook.popSecond
-            }
-        }
+        color: NgLook.pop
         NgButton {
             id: upButton
             symbol: "go-up-symbolic"

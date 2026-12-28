@@ -27,6 +27,9 @@ T.AbstractButton {
     property bool drops: false
     property string hint
     property real high: 30
+    // (a category that is on keeps its own colour)
+    readonly property bool plain: Qt.colorEqual(tint, NgLook.accent)
+    readonly property color letters: on && plain ? NgLook.chosenInk : NgLook.ink
 
     implicitHeight: NgLook.px(high)
     implicitWidth: Math.ceil(row.implicitWidth) + NgLook.px(sign || newsFirst && news ? 19 : 21)
@@ -46,23 +49,22 @@ T.AbstractButton {
     PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
 
     background: NgSelection {
-        // (a category that is on keeps its own colour)
-        readonly property bool plain: Qt.colorEqual(chip.tint, NgLook.accent)
+        readonly property bool plain: chip.plain
         function shown(of: color): color {
-            return chip.on ? (plain ? of : NgLook.over(Qt.alpha(chip.tint, NgLook.dark ? 0.24 : 0.17), NgLook.control)) : chip.hovered || chip.down ? NgLook.hover : NgLook.control;
+            return chip.on ? (plain ? of : NgLook.over(Qt.alpha(chip.tint, NgLook.dark ? 0.24 : 0.17), NgLook.key)) : chip.hovered || chip.down ? NgLook.keyHover : NgLook.key;
         }
         radius: height / 2
-        from: shown(NgLook.pillOn)
-        to: shown(NgLook.pillOnEnd)
+        from: shown(NgLook.chosen)
+        to: shown(NgLook.chosenEnd)
         border.width: chip.visualFocus ? Math.max(1, NgLook.px(1.5)) : 1
-        border.color: chip.visualFocus ? NgLook.chosenEdge : chip.on ? Qt.alpha(chip.tint, 0.8) : NgLook.rim
+        border.color: chip.visualFocus ? NgLook.chosenEdge : chip.on ? (plain ? "transparent" : Qt.alpha(chip.tint, 0.8)) : NgLook.keyRim
     }
     component Dot: Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: NgLook.px(7)
         height: width
         radius: width / 2
-        color: chip.tint
+        color: chip.on && chip.plain ? chip.letters : chip.tint
     }
     contentItem: Item {
         Row {
@@ -77,7 +79,7 @@ T.AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 source: NgHistory.sign(chip.sign)
                 isMask: true
-                color: chip.tint
+                color: chip.on && chip.plain ? chip.letters : chip.tint
                 roundToIconSize: false
             }
             Dot {
@@ -87,6 +89,7 @@ T.AbstractButton {
                 visible: text.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: chip.text
+                color: chip.letters
                 font.pixelSize: NgLook.px(12.5)
             }
             Dot {
@@ -99,7 +102,7 @@ T.AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 source: "arrow-down-symbolic"
                 isMask: true
-                color: NgLook.soft
+                color: chip.on && chip.plain ? chip.letters : NgLook.soft
                 roundToIconSize: false
             }
         }

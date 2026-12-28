@@ -182,7 +182,7 @@ Item {
         radius: width / 2
         color: row.entry.fresh ? Qt.alpha(row.tint, NgLook.dark ? 0.26 : 0.2) : NgLook.control
         border.width: row.entry.wrong || row.entry.fresh ? Math.max(1, NgLook.px(1.5)) : 1
-        border.color: row.entry.wrong ? NgLook.amber : row.entry.fresh ? row.tint : NgLook.rim
+        border.color: row.entry.wrong ? NgLook.amber : row.entry.fresh ? row.tint : NgLook.keyRim
         Kirigami.Icon {
             anchors.centerIn: parent
             anchors.alignWhenCentered: false
@@ -240,7 +240,7 @@ Item {
 
         background: Rectangle {
             radius: NgLook.px(row.opened ? 16 : 14)
-            border.width: button.visualFocus ? Math.max(1, NgLook.px(1.5)) : row.opened || row.fixed || row.hot ? 1 : 0
+            border.width: button.visualFocus ? Math.max(1, NgLook.px(1.5)) : row.opened || row.fixed ? 1 : 0
             border.color: button.visualFocus ? NgLook.chosenEdge : row.opened && row.hot ? Qt.alpha(NgLook.accent, 0.6) : NgLook.rim
             color: row.hot ? NgLook.hover : "transparent"
             gradient: row.opened || row.fixed ? tray : null
@@ -337,7 +337,7 @@ Item {
                                 implicitWidth: times.implicitWidth + NgLook.px(14)
                                 implicitHeight: NgLook.px(20)
                                 radius: height / 2
-                                color: NgLook.control
+                                color: NgLook.key
                                 NgLabel {
                                     id: times
                                     anchors.centerIn: parent

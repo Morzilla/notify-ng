@@ -24,7 +24,7 @@ Rectangle {
     radius: height / 2
     color: NgLook.control
     border.width: 1
-    border.color: NgLook.rim
+    border.color: NgLook.keyRim
     Accessible.role: Accessible.Grouping
     Accessible.name: NgHistory.t("Where the column lies", "Dove sta la colonna")
 
@@ -34,8 +34,6 @@ Rectangle {
         width: parent.width / 2 - y
         height: parent.height - 2 * y
         radius: height / 2
-        from: NgLook.pillOn
-        to: NgLook.pillOnEnd
         Behavior on x {
             NumberAnimation {
                 duration: Kirigami.Units.shortDuration
@@ -85,8 +83,8 @@ Rectangle {
                     height: NgLook.px(14)
                     reserves: one.reserves
                     mirrored: modes.mirrored
-                    ink: one.checked ? NgLook.ink : NgLook.soft
-                    fill: one.checked ? NgLook.accent : NgLook.soft
+                    ink: one.checked ? NgLook.chosenInk : NgLook.soft
+                    fill: one.checked ? NgLook.chosenInk : NgLook.soft
                 }
             }
         }

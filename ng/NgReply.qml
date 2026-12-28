@@ -21,7 +21,7 @@ Rectangle {
     radius: height / 2
     color: NgLook.control
     border.width: 1
-    border.color: field.activeFocus ? NgLook.chosenEdge : NgLook.rim
+    border.color: field.activeFocus ? NgLook.chosenEdge : NgLook.keyRim
 
     TextInput {
         id: field

@@ -21,7 +21,7 @@ Item {
 
     readonly property color text: around ? around.Kirigami.Theme.textColor : "#eef3fa"
     // (a touch stronger than on the plain grounds the scheme is made for)
-    readonly property color ink: dark ? mix(text, Qt.rgba(1, 1, 1, 1), 0.35) : mix(text, Qt.rgba(0.04, 0.09, 0.18, 1), 0.6)
+    readonly property color ink: dark ? mix(text, Qt.rgba(1, 1, 1, 1), 0.35) : mix(text, shine(hue, tinted ? 0.6 : 0, 0.07, 1), 0.6)
     readonly property color ground: around ? around.Kirigami.Theme.backgroundColor : "#27292d"
     readonly property bool dark: light(text) > light(ground)
     readonly property string family: letters.family
@@ -36,77 +36,94 @@ Item {
     readonly property color base: around ? around.Kirigami.Theme.highlightColor : "#4f7fb0"
     readonly property real hue: hueOf(base)
     readonly property bool grey: base.hslSaturation < 0.15
+    readonly property bool tinted: ThemeAccent.tinted && !grey
     readonly property real strength: grey ? 0 : Math.min(0.72, Math.max(0.5, base.hslSaturation))
     readonly property color accent: readable(Qt.hsla(hue, Math.min(1, strength * (dark ? 2 : 1.5)), dark ? 0.86 : 0.33, 1))
     readonly property color first: firstOf(base)
     readonly property color second: secondOf(base)
-    // (it is only on cards, farther from the lights: made for the brightest ground it would be a cream, or a brown)
-    readonly property color amber: readableOn(dark ? "#f4ad6b" : "#b85f14", dark ? 0.09 : 0.6)
+    readonly property color amber: readableOn(dark ? "#f4ad6b" : "#b85f14", hardest)
 
-    // The glass (see glass.h) wears the accent as Breeze NG's panel and windows do. The ground is the tint of the panel
-    // (panelTint in ng/kirigami-platform/plugin.cpp: the same hues and saturations), over it are the lights of the windows
-    // (Helper::renderAuroraLightsNow). On dark glass both are deeper than there, or the small texts could not be read over
-    // a white window, and equally bright whatever the accent: a yellow or a green of the same lightness as a blue has
-    // twice its light
-    readonly property color veil: dark ? lit(hue + 0.035, tint(0.44), 0.05, 0.9) : shine(hue + 0.035, tint(0.58), 0.885, 0.8)
-    readonly property color veilEnd: dark ? lit(otherHue(hue, 0.1), tint(0.36), 0.05, 0.9) : shine(otherHue(hue, 0.1), tint(0.52), 0.885, 0.8)
-    readonly property real lightStrength: grey ? base.hslSaturation : Math.min(0.95, Math.max(0.6, base.hslSaturation * 1.4))
-    // (the windows take the second colour for their light also when it is close to the accent)
-    readonly property real glowHue: ThemeAccent.secondHue >= 0 ? ThemeAccent.secondHue : hue + 0.17
-    readonly property color sky: dark ? lit(hue, lightStrength, 0.27, 0.26) : shine(hue, lightStrength, 0.76, 0.42)
-    readonly property color glow: dark ? lit(glowHue, lightStrength, 0.27, 0.18) : shine(glowHue, lightStrength, 0.78, 0.34)
-    readonly property color dusk: dark ? lit(hue, lightStrength, 0.27, 0.16) : shine(hue, lightStrength, 0.76, 0.3)
+    // The glass (see glass.h) is that of the windows of Breeze NG, and so is what lies on it. Every number here is one of its
+    // kstyle/breezehelper.cpp, or of Dolphin NG where it paints its own; the names of the functions are given. What is
+    // behind it is blurred; if it is not, the windows are solid
+    property bool blurred: true
+    // (the opacity of the settings; without it the preset of the scheme: auroraWindowOpacity)
+    readonly property real cover: blurred ? Math.max(10, (ThemeAccent.body < 0 ? (dark ? 60 : 40) : Math.max(10, ThemeAccent.body)) - (ThemeAccent.airy && dark ? 22 : 0)) / 100 : 1
+    readonly property color sheet: Qt.alpha(ground, cover)
+    // (renderAuroraLightsNow)
+    readonly property real power: (dark ? 1 : 0.95) * ThemeAccent.lights
+    readonly property color lamp: shine(hue, lampOf(base), dark ? 0.62 : 0.76, 1)
+    readonly property color secondLamp: {
+        const own = ThemeAccent.second;
+        return own.a > 0 ? shine(own.hslHue < 0 ? hue : own.hslHue, lampOf(own), dark ? 0.64 : 0.78, 1) : shine(hue + 0.17, lampOf(base), dark ? 0.64 : 0.78, 1);
+    }
+    readonly property color frostWash: Qt.rgba(1, 1, 1, dark || power <= 0 ? 0 : Math.min(120, 2 * (ThemeAccent.body < 0 ? 40 : Math.max(10, ThemeAccent.body))) / 255)
+    readonly property color tintWash: Qt.alpha(lamp, dark ? 0 : Math.min(1, 0.1 * power))
+    readonly property int grain: power > 0 ? ThemeAccent.grain : 0
 
-    readonly property color soft: dark ? mix(ink, shine(hue, tint(0.45), 0.8, 1), 0.7) : mix(ink, shine(hue, tint(0.3), 0.5, 1), 0.75)
-    // A tray of glass: its top, its foot, its rim, and the light on its upper edge. On light glass it is frost, white with
-    // a tenth of the accent in it
-    readonly property color frost: mix(Qt.rgba(1, 1, 1, 1), shine(hue, chosenStrength, 0.52, 1), 0.9)
-    readonly property color trayTop: dark ? pale(0.07) : Qt.alpha(frost, 0.42)
-    readonly property color trayFoot: dark ? pale(0.035) : Qt.alpha(frost, 0.26)
-    readonly property color rim: dark ? pale(0.2) : Qt.alpha(frost, 0.66)
-    readonly property color lip: dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.5)
-    readonly property color control: dark ? pale(0.07) : Qt.alpha(frost, 0.4)
-    readonly property color hover: dark ? pale(0.09) : shine(hue, chosenStrength, 0.52, 0.12)
-    readonly property color line: dark ? pale(0.14) : shine(hue, tint(0.4), 0.36, 0.18)
-    readonly property color keyGround: dark ? lit(hue + 0.035, tint(0.5), 0.012, 0.4) : Qt.alpha(frost, 0.5)
-    // What is chosen, or what Enter opens: from the accent to the second colour across it, as Breeze NG paints every
-    // selection (Helper::auroraSelection and auroraSecondOf in its breezehelper.cpp). On dark glass it can
-    // only be a little lighter than its ground, or its text could not be read over a white window: a thin rim helps. With
-    // the keyboard on it, it has a stronger edge
+    // The dark of a light scheme, for lines and edges (Helper::ink)
+    readonly property color slate: Qt.rgba(30 / 255, 42 / 255, 66 / 255, 1)
+    readonly property color soft: readable(mix(ink, ground, dark ? 0.86 : 0.82))
+    // The faint outline of light letters, as the Qt Quick pages of the theme have it (textShadows of its Kirigami plugin)
+    readonly property bool halo: blurred && dark && (ThemeAccent.halo === 2 || ThemeAccent.halo === 1 && 1.05 / (light(over(sheet, Qt.rgba(1, 1, 1, 1))) + 0.05) < 4.5)
+    // A card on the glass: its top, its foot, its hairline (renderAuroraPageCard, as in the pages of Settings NG)
+    readonly property color trayTop: Qt.rgba(1, 1, 1, dark ? 18 / 255 : 115 / 255)
+    readonly property color trayFoot: Qt.rgba(1, 1, 1, dark ? 18 / 255 : 56 / 255)
+    readonly property color rim: Qt.rgba(1, 1, 1, dark ? 0.1 : 0.5)
+    // What one writes in, and what one presses, each a pill of veil (renderAuroraPillField, renderButtonFrame): on dark glass
+    // without an edge, on light glass frost with a hairline
+    readonly property color frost: Qt.alpha(tinted ? mix(Qt.rgba(1, 1, 1, 1), shine(hue, chosenStrength, 0.52, 1), 0.9) : Qt.rgba(1, 1, 1, 1), 0.62)
+    readonly property color control: dark ? Qt.rgba(1, 1, 1, 0.09) : frost
+    readonly property color key: dark ? Qt.rgba(1, 1, 1, Math.min(0.9, 0.13 * ThemeAccent.buttonVeil / 7)) : frost
+    readonly property color keyRim: dark ? "transparent" : Qt.alpha(slate, 0.12)
+    readonly property color keyHover: dark ? Qt.rgba(1, 1, 1, Math.min(0.9, 0.13 * ThemeAccent.buttonVeil / 7 + 0.05)) : Qt.alpha(frost, 0.74)
+    readonly property color hover: dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.alpha(frost, 0.42)
+    readonly property color line: dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.alpha(slate, 0.15)
+    // What is chosen, or what Enter opens: from the accent to the second colour across it (auroraSelection, auroraSecondOf),
+    // and the letters on it (auroraSelectionText). With the keyboard on it, it has an edge
     readonly property real chosenStrength: fillOf(base)
     readonly property real secondHue: otherHue(hue, 0.17)
     readonly property color chosen: chosenOf(hue)
     readonly property color chosenEnd: chosenOf(secondHue)
-    // (a pill that is on lies among others that are brighter than the ground: on light glass it needs more than a shade)
-    readonly property color pillOn: dark ? chosen : Qt.hsla(hue, chosenStrength, 0.62, 0.4)
-    readonly property color pillOnEnd: dark ? chosenEnd : Qt.hsla(secondHue, chosenStrength, 0.62, 0.4)
-    readonly property color chosenRim: dark ? pale(0.2) : Qt.alpha(frost, 0.4)
+    readonly property color chosenInk: ThemeAccent.full || dark ? "white" : readableOn(shine(hue, chosenStrength, 0.38, 1), light(over(chosen, laid)))
     readonly property color chosenEdge: Qt.alpha(accent, dark ? 0.85 : 0.75)
-    // Cards over the page: nearly opaque, or what is under them could be read through them
-    readonly property color popFirst: dark ? lit(hue + 0.035, tint(0.44), 0.055, 0.985) : shine(hue + 0.035, tint(0.58), 0.925, 0.985)
-    readonly property color popSecond: dark ? lit(otherHue(hue, 0.1), tint(0.36), 0.05, 0.985) : shine(otherHue(hue, 0.1), tint(0.52), 0.915, 0.985)
-    readonly property color shade: shine(hue, tint(0.5), dark ? 0.05 : 0.28, dark ? 0.5 : 0.3)
-    readonly property color drop: shine(hue, tint(0.5), dark ? 0.05 : 0.32, dark ? 0.42 : 0.24)
-    // Under a text in white: what is selected in a field, the number on the bell
+    // A menu over the page (menuSheet). In the same window nothing can blur the page under it: what it would let through of
+    // the window's sheet is mixed in, and the page is covered
+    readonly property color pop: {
+        const own = mix(base, dark ? mix(ground, Qt.rgba(1, 1, 1, 1), 0.92) : Qt.rgba(1, 1, 1, 1), ThemeAccent.menuAccent / (dark ? 100 : 200));
+        return Qt.alpha(mix(own, dark ? ground : over(frostWash, ground), ThemeAccent.menu / 100), 0.985);
+    }
+    readonly property color popRim: Qt.alpha(mix(pop, dark ? Qt.rgba(1, 1, 1, 1) : slate, dark ? 0.86 : 0.9), 0.92)
+    readonly property color shade: dark ? Qt.rgba(0, 0, 0, 0.5) : Qt.alpha(slate, 0.3)
+    // Over a middling grey: the bare glass, a card on it, and how light the ground is on which a text is hardest to read
+    readonly property color grey50: Qt.rgba(0.5, 0.5, 0.5, 1)
+    readonly property color bare: over(frostWash, over(sheet, grey50))
+    readonly property color laid: over(trayTop, bare)
+    readonly property real hardest: {
+        return dark ? light(laid) : light(bare);
+    }
+    // Under a text in white: what is selected in a field
     readonly property color plateFirst: plateOf(base)
-    readonly property color plateSecond: plateEndOf(base)
 
     // The knob of a switch that is on
     readonly property color knob: shine(hue, tint(0.7), 0.97, 0.94)
 
-    // The colour of each category: of its sign on the rail and of its button over the list. (At least 3:1 on the glass, also
-    // over a white window, a black one for the light scheme)
-    readonly property var kinds: dark ? ({ messages: "#7ccbff", mail: "#c4b0ff", files: "#86dcae", calendar: "#ffa6c8", jobs: "#f0cd7a", system: "#bfcbe2", web: "#7fdcd6" })
-        : ({ messages: "#0a5c9c", mail: "#6239b8", files: "#14633e", calendar: "#a3255a", jobs: "#7a4d00", system: "#44516c", web: "#0b5b62" })
+    // The colour of each category: of its sign on the rail and of its button over the list. (At least 3:1 on the glass)
+    // (two lists, not one that depends on `dark`: made while the first popup asks for a colour, that one stayed empty on a dark
+    // scheme, and every sign was white)
+    readonly property var darkKinds: ({ messages: "#7ccbff", mail: "#c4b0ff", files: "#86dcae", calendar: "#ffa6c8", jobs: "#f0cd7a", system: "#bfcbe2", web: "#7fdcd6" })
+    readonly property var lightKinds: ({ messages: "#0a5c9c", mail: "#6239b8", files: "#14633e", calendar: "#a3255a", jobs: "#7a4d00", system: "#44516c", web: "#0b5b62" })
     function kindColor(id: string): color {
+        const kinds = dark ? darkKinds : lightKinds;
         return kinds?.[id] ?? kinds?.system ?? "transparent";
     }
 
     // The hue of the other end of a gradient: the second colour of Breeze NG's settings, or, if none was chosen or it is so
     // close to the accent that no gradient would show, the one `next` to it (Helper::auroraSecondHue)
     function otherHue(hue: real, next: real): real {
-        const apart = Math.abs(ThemeAccent.secondHue - hue);
-        return ThemeAccent.secondHue >= 0 && Math.min(apart, 1 - apart) > 0.05 ? ThemeAccent.secondHue : (hue + next) % 1;
+        const own = ThemeAccent.second.hslHue;
+        const apart = Math.abs(own - hue);
+        return own >= 0 && Math.min(apart, 1 - apart) > 0.05 ? own : (hue + next) % 1;
     }
 
     // A grey accent makes a grey glass
@@ -133,15 +150,17 @@ Item {
         return Qt.hsla(hue % 1, saturation, low, alpha);
     }
 
-    // A breath of light on dark glass
-    function pale(alpha: real): color {
-        return shine(hue, chosenStrength, 0.92, alpha);
-    }
-
     function chosenOf(hue: real): color {
-        return dark ? lit(hue, chosenStrength, 0.21, ThemeAccent.full ? 0.52 : 0.42) : Qt.hsla(hue, chosenStrength, 0.52, ThemeAccent.full ? 0.38 : 0.26);
+        if (ThemeAccent.full) {
+            return shine(hue, chosenStrength, dark ? 0.54 : 0.52, 1);
+        }
+        return dark ? shine(hue, chosenStrength, 0.66, 0.34) : over(shine(hue, chosenStrength, 0.52, 0.22), Qt.rgba(1, 1, 1, 0.55));
     }
 
+    // How strong the colour of a light is
+    function lampOf(base: color): real {
+        return base.hslSaturation < 0.15 ? base.hslSaturation : Math.min(0.95, Math.max(0.6, base.hslSaturation * 1.4));
+    }
     function hueOf(base: color): real {
         return base.hslHue < 0 ? 0.58 : base.hslHue;
     }
@@ -191,9 +210,9 @@ Item {
         return 0.2126 * line(c.r) + 0.7152 * line(c.g) + 0.0722 * line(c.b);
     }
 
-    // At least 4.5:1 on the glass and on a tray, even over a white window (a black one, for the light scheme)
+    // At least 4.5:1 on the glass and on what lies on it
     function readable(c: color): color {
-        return readableOn(c, dark ? 0.13 : 0.45);
+        return readableOn(c, hardest);
     }
     // @p under: how light the ground is
     function readableOn(c: color, under: real): color {

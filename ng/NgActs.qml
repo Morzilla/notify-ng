@@ -37,10 +37,10 @@ Row {
         PC3.ToolTip.visible: hovered && !down && !acts.page.menuOpen
         PC3.ToolTip.delay: Kirigami.Units.toolTipDelay
         background: NgSelection {
-            readonly property bool on: act.hovered || act.held || act.down
+            readonly property bool on: act.held || act.down
             radius: height / 2
-            from: on ? NgLook.pillOn : "transparent"
-            to: on ? NgLook.pillOnEnd : "transparent"
+            from: on ? NgLook.chosen : act.hovered ? NgLook.hover : "transparent"
+            to: on ? NgLook.chosenEnd : act.hovered ? NgLook.hover : "transparent"
             border.width: act.visualFocus ? Math.max(1, NgLook.px(1.5)) : 0
             border.color: NgLook.chosenEdge
         }
@@ -51,7 +51,7 @@ Row {
                 height: width
                 source: NgHistory.sign("sign-" + act.sign)
                 isMask: true
-                color: NgLook.ink
+                color: act.held || act.down ? NgLook.chosenInk : NgLook.ink
                 roundToIconSize: false
             }
         }

@@ -42,6 +42,7 @@ plasma_add_applet(org.morzilla.ngnotify
     RESOURCES
         main.xml
     CPP_SOURCES
+        cpp/auroralights.h
         cpp/columnwindow.cpp cpp/columnwindow.h
         cpp/draghelper.cpp cpp/draghelper.h
         cpp/fileinfo.cpp cpp/fileinfo.h

@@ -67,9 +67,9 @@ ColumnLayout {
         }
         background: Rectangle {
             radius: height / 2
-            color: NgLook.control
+            color: NgLook.key
             border.width: step.visualFocus ? Math.max(1, NgLook.px(1.5)) : 1
-            border.color: step.visualFocus ? NgLook.chosenEdge : NgLook.rim
+            border.color: step.visualFocus ? NgLook.chosenEdge : NgLook.keyRim
         }
         WheelHandler {
             property real left: 0

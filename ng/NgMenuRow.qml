@@ -29,6 +29,9 @@ T.AbstractButton {
     Keys.onReturnPressed: click()
     Keys.onEnterPressed: click()
 
+    readonly property bool lit: hovered || visualFocus || down
+    readonly property color letters: lit ? NgLook.chosenInk : NgLook.ink
+
     background: Item {
         Rectangle {
             visible: !!line.what.rule
@@ -41,10 +44,8 @@ T.AbstractButton {
         NgSelection {
             anchors.fill: parent
             anchors.topMargin: line.topPadding
-            visible: line.hovered || line.visualFocus || line.down
+            visible: line.lit
             radius: NgLook.px(10)
-            from: NgLook.pillOn
-            to: NgLook.pillOnEnd
             edged: line.visualFocus
         }
     }
@@ -59,7 +60,7 @@ T.AbstractButton {
             source: line.what.sign ? NgHistory.sign(line.what.sign) : line.what.icon ?? ""
             fallback: "preferences-desktop-notification-symbolic"
             isMask: !!line.what.sign || NgHistory.isPlain(String(source))
-            color: line.what.tint ?? NgLook.ink
+            color: line.lit && ThemeAccent.full ? NgLook.chosenInk : line.what.tint ?? line.letters
             roundToIconSize: false
         }
         NgLabel {
@@ -67,6 +68,7 @@ T.AbstractButton {
             x: sign.visible ? sign.x + sign.width + NgLook.px(10) : NgLook.px(line.what.inner ? 36 : 10)
             width: ends.x - x - NgLook.px(8)
             text: line.what.text
+            color: line.letters
         }
         Row {
             id: ends
@@ -78,6 +80,7 @@ T.AbstractButton {
                 visible: text.length > 0
                 small: true
                 text: line.what.tail ?? ""
+                color: line.lit ? line.letters : NgLook.soft
                 font.features: ({ "tnum": 1 })
             }
             Kirigami.Icon {
@@ -87,7 +90,7 @@ T.AbstractButton {
                 height: width
                 source: line.what.mark === "check" ? NgHistory.sign("sign-check") : line.what.mark ? "arrow-" + line.what.mark + "-symbolic" : ""
                 isMask: true
-                color: line.what.mark === "check" ? NgLook.ink : NgLook.soft
+                color: line.lit || line.what.mark === "check" ? line.letters : NgLook.soft
                 roundToIconSize: false
             }
             NgSelection {
@@ -96,10 +99,10 @@ T.AbstractButton {
                 width: NgLook.px(17)
                 height: width
                 radius: NgLook.px(5)
-                from: line.what.box ? NgLook.pillOn : "transparent"
-                to: line.what.box ? NgLook.pillOnEnd : "transparent"
+                from: line.what.box ? NgLook.chosen : "transparent"
+                to: line.what.box ? NgLook.chosenEnd : "transparent"
                 border.width: Math.max(1, NgLook.px(1.5))
-                border.color: line.what.box ? NgLook.accent : NgLook.soft
+                border.color: line.lit ? line.letters : line.what.box ? NgLook.accent : NgLook.soft
                 Kirigami.Icon {
                     visible: !!line.what.box
                     anchors.centerIn: parent
@@ -107,7 +110,7 @@ T.AbstractButton {
                     height: width
                     source: NgHistory.sign("sign-check")
                     isMask: true
-                    color: NgLook.ink
+                    color: line.lit ? line.letters : NgLook.chosenInk
                     roundToIconSize: false
                 }
             }

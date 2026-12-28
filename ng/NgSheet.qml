@@ -94,14 +94,25 @@ FocusScope {
         width: sheet.whole.width
         height: sheet.whole.height
         radius: round.active ? round.radius : shape.radius
-        zoom: NgLook.zoom
-        // (the ground of the style is not painted then: it is added here)
-        ground: round.active ? NgLook.over(NgLook.veil, shape.ground) : NgLook.veil
-        groundEnd: round.active ? NgLook.over(NgLook.veilEnd, shape.ground) : NgLook.veilEnd
+        // (the style paints its own ground where the shape is its own: what is missing is added)
+        sheet: round.active ? NgLook.sheet : Qt.alpha(NgLook.sheet, Math.max(0, 1 - (1 - NgLook.cover) / Math.max(0.01, 1 - shape.ground.a)))
+        frost: NgLook.frostWash
+        tint: NgLook.tintWash
+        first: NgLook.lamp
+        second: NgLook.secondLamp
+        firstPower: NgLook.power * ThemeAccent.firstLight
+        secondPower: NgLook.power * ThemeAccent.secondLight
         mirrored: ThemeAccent.accentRight
-        sky: NgLook.sky
-        glow: NgLook.glow
-        dusk: NgLook.dusk
+        grain: NgLook.grain
+        dark: NgLook.dark
+        thickness: ThemeAccent.thickness
+        accent: NgLook.base
+        secondAccent: ThemeAccent.second
+    }
+    Binding {
+        target: NgLook
+        property: "blurred"
+        value: !round.active || round.blurred
     }
     Rectangle {
         x: sheet.whole.x
