@@ -16,12 +16,16 @@ T.Switch {
     hoverEnabled: true
     opacity: enabled ? 1 : 0.5
     Accessible.name: text
-    indicator: Rectangle {
+    indicator: NgSelection {
+        function shown(of: color): color {
+            return toggle.checked ? Qt.alpha(of, 0.92) : toggle.hovered ? NgLook.keyHover : NgLook.key;
+        }
         anchors.fill: parent
         radius: height / 2
-        color: toggle.checked ? Qt.alpha(NgLook.first, 0.92) : toggle.hovered ? NgLook.chosen : NgLook.control
+        from: shown(NgLook.first)
+        to: shown(NgLook.second)
         border.width: toggle.visualFocus ? Math.max(1, NgLook.px(1.5)) : 1
-        border.color: toggle.visualFocus ? NgLook.chosenEdge : NgLook.rim
+        border.color: toggle.visualFocus ? NgLook.chosenEdge : NgLook.keyRim
         Rectangle {
             readonly property real gap: NgLook.px(4)
             width: height
@@ -29,7 +33,7 @@ T.Switch {
             y: gap
             x: toggle.checked ? parent.width - width - gap : gap
             radius: height / 2
-            color: toggle.checked ? "#f3f6ff" : NgLook.soft
+            color: toggle.checked ? NgLook.knob : NgLook.soft
             Behavior on x {
                 NumberAnimation {
                     duration: Kirigami.Units.shortDuration

@@ -16,6 +16,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.coreaddons as KCoreAddons
 import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.components as PlasmaComponents3
+import plasma.applet.org.morzilla.ngnotify as Notifications
 
 
 // NG: the speed of the job drawn in a band that is its progress too: the curve runs from the left as far as the job
@@ -35,9 +36,9 @@ Item {
 
     readonly property real resolution: (modelInterface.jobDetails?.totalBytes ?? 0) / 100
     property color accent: Kirigami.Theme.highlightColor // (JobItem gives the Plasma style's accent)
-    // (Aurora's second colour, the next hue as Breeze NG makes it when none is chosen: the band goes from one to the
+    // (Aurora's second colour, the one chosen in Breeze NG's settings or the next hue: the band goes from one to the
     // other, as the sliders do, "il grafico della copia in corso dovrebbe essere fatto con il gradiente", 2026-12-20)
-    readonly property color second: Qt.hsla((accent.hslHue + 0.17) % 1.0, accent.hslSaturation, accent.hslLightness, 1)
+    readonly property color second: Qt.hsla(Notifications.NgLook.otherHue(Notifications.NgLook.hueOf(accent), 0.17), accent.hslSaturation, accent.hslLightness, 1)
     readonly property bool hasChart: resolution > 0 && values.length >= 2 && revision >= 0
 
     // the speeds so far, one for each hundredth of the job's bytes, and a revision that tells the drawing to follow

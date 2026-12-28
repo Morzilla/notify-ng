@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "service.h"
 
+#include "codes.h"
+
 #include <KAuth/Action>
 #include <KAuth/ExecuteJob>
 
@@ -13,13 +15,50 @@
 #include <QFile>
 #include <QJsonDocument>
 
+#include <algorithm>
 #include <utility>
 
 using namespace Qt::StringLiterals;
 
+// (in a test the clock can be ahead)
+static qint64 ahead()
+{
+    static const QString test = qEnvironmentVariable("NG_NOTIFY_TEST");
+    if (test.isEmpty()) {
+        return 0;
+    }
+    QFile file(test + "/clock"_L1);
+    return file.open(QIODevice::ReadOnly) ? file.readAll().trimmed().toLongLong() * 1000 : 0;
+}
+
 static qint64 nowMs()
 {
-    return QDateTime::currentMSecsSinceEpoch();
+    return QDateTime::currentMSecsSinceEpoch() + ahead();
+}
+
+// A notification's words without a code to log in with (see codes.h). True if there was one
+static bool mask(QJsonObject &facts)
+{
+    const QStringList codes = Codes::written(facts.value("title"_L1).toString(), facts.value("text"_L1).toString());
+    if (codes.isEmpty()) {
+        return false;
+    }
+    for (const QLatin1StringView name : {"title"_L1, "text"_L1}) {
+        if (facts.contains(name)) {
+            facts.insert(name, Codes::masked(facts.value(name).toString(), codes));
+        }
+    }
+    QJsonArray urls;
+    const QJsonArray all = facts.value("urls"_L1).toArray();
+    for (const QJsonValue &url : all) {
+        if (Codes::masked(url.toString(), codes) == url.toString()) {
+            urls.append(url);
+        }
+    }
+    if (urls.size() < all.size()) {
+        facts.insert("urls"_L1, urls);
+    }
+    return true;
 }
 
 Service::Service(QObject *parent)
@@ -27,7 +66,13 @@ Service::Service(QObject *parent)
 {
     m_rules.load();
     m_store.load();
-    const bool aged = m_store.age(m_rules, nowMs());
+    m_programs.load();
+    bool aged = m_store.age(m_rules, nowMs());
+    // (codes that an earlier version wrote)
+    m_store.forEach([&aged](QJsonObject &entry) {
+        aged = (!entry.contains("watch"_L1) && mask(entry)) || aged;
+    });
+    connect(&m_alarm, &Alarm::rang, this, &Service::moments);
     // what is open is looked at now and then; with nothing open the service goes after two quiet minutes
     m_poll.setInterval(60 * 1000);
     connect(&m_poll, &QTimer::timeout, this, [this] {
@@ -37,7 +82,8 @@ Service::Service(QObject *parent)
     m_idle.setSingleShot(true);
     m_idle.setInterval(2 * 60 * 1000);
     connect(&m_idle, &QTimer::timeout, this, [this] {
-        if (m_acting == 0 && !m_store.anyOpen()) {
+        // (nor while something is to come back, or a program to be heard again)
+        if (m_acting == 0 && !m_store.anyOpen() && !m_alarm.isSet()) {
             QCoreApplication::quit();
         }
     });
@@ -49,6 +95,7 @@ Service::Service(QObject *parent)
     });
     // while it was not running things went on, and some entries grew old: who has an earlier list hears of it
     changed(aged);
+    moments();
     QTimer::singleShot(0, this, &Service::Refresh);
 }
 
@@ -79,7 +126,16 @@ QString Service::told() const
     for (const QJsonValue &entry : all) {
         shown.append(entry);
     }
-    return QString::fromUtf8(QJsonDocument(QJsonObject{{"entries"_L1, shown}, {"rules"_L1, m_rules.toJson()}}).toJson(QJsonDocument::Compact));
+    QJsonObject categories;
+    for (auto it = m_programs.categories.begin(); it != m_programs.categories.end(); ++it) {
+        categories.insert(it.key(), it.value());
+    }
+    QJsonArray silenced;
+    for (auto it = m_programs.silenced.begin(); it != m_programs.silenced.end(); ++it) {
+        silenced.append(QJsonObject{{"program"_L1, it.key()}, {"name"_L1, it->name}, {"until"_L1, it->until}});
+    }
+    const QJsonObject list{{"entries"_L1, shown}, {"rules"_L1, m_rules.toJson()}, {"categories"_L1, categories}, {"silenced"_L1, silenced}};
+    return QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact));
 }
 
 QString Service::List()
@@ -94,6 +150,7 @@ void Service::Refresh()
         changed();
     }
     look();
+    moments();
     rest();
 }
 
@@ -238,6 +295,10 @@ void Service::settle(const Reading &reading, qint64 now)
         }
     }
     if (next != state) {
+        if (next == "solved"_L1 || next == "untilRestart"_L1 || next == "past"_L1) {
+            // (put off, and solved meanwhile: there is nothing left to remind him of)
+            entry->remove("until"_L1);
+        }
         entry->insert("state"_L1, next);
         entry->insert("updated"_L1, now);
     }
@@ -251,7 +312,7 @@ void Service::settle(const Reading &reading, qint64 now)
 static QJsonObject kept(const QJsonObject &said)
 {
     QJsonObject facts;
-    for (const QLatin1StringView name : {"app"_L1, "rc"_L1, "event"_L1, "appName"_L1, "title"_L1}) {
+    for (const QLatin1StringView name : {"app"_L1, "rc"_L1, "event"_L1, "appName"_L1, "title"_L1, "hint"_L1}) {
         if (said.value(name).isString()) {
             facts.insert(name, said.value(name).toString().left(300));
         }
@@ -263,6 +324,9 @@ static QJsonObject kept(const QJsonObject &said)
     }
     for (const QLatin1StringView name : {"silent"_L1, "failed"_L1, "private"_L1, "acts"_L1}) {
         facts.insert(name, said.value(name).toBool());
+    }
+    if (said.value("site"_L1).toBool()) {
+        facts.insert("site"_L1, true);
     }
     QJsonArray urls;
     const QJsonArray all = said.value("urls"_L1).toArray();
@@ -385,6 +449,25 @@ static void untie(QJsonObject &entry, const QString &key)
     entry.insert("count"_L1, entry.value("count"_L1).toInt(1) - 1);
 }
 
+// Closed is not taken away, for what he pinned or put off: a reply and a button close the notification too
+static void untieChosen(QJsonObject &entry, const QString &key)
+{
+    const QJsonValue count = entry.value("count"_L1), shots = entry.value("shots"_L1);
+    untie(entry, key);
+    if (entry.value("count"_L1).toInt() < 1) {
+        entry.insert("count"_L1, 1);
+        if (!shots.isUndefined()) {
+            // (the moment by which its picture is found)
+            entry.insert("shots"_L1, shots);
+        }
+    }
+    if (entry.value("bell"_L1).toString() == key) {
+        // (it only said that the entry is back)
+        entry.remove("bell"_L1);
+        entry.insert("count"_L1, count);
+    }
+}
+
 void Service::Record(const QString &json)
 {
     const QJsonObject said = QJsonDocument::fromJson(json.toUtf8()).object();
@@ -418,6 +501,15 @@ void Service::record(const QJsonObject &said)
     const QString key = said.value("key"_L1).toString(), group = said.value("group"_L1).toString();
     const qint64 now = nowMs();
     QJsonObject *entry = m_store.byKey(key);
+    if (const QString back = said.value("bell"_L1).toString(); !back.isEmpty()) {
+        // It says that an entry is back: that is there already, and has its words
+        if (QJsonObject *it = m_store.byId(back); it && it->value("bell"_L1).toString() != key) {
+            tie(*it, key);
+            it->insert("bell"_L1, key);
+            changed();
+        }
+        return;
+    }
     if (entry && entry->contains("watch"_L1)) {
         return;
     }
@@ -437,7 +529,8 @@ void Service::record(const QJsonObject &said)
 
     QJsonObject facts = kept(said);
     facts.insert("group"_L1, group);
-    const bool secret = isPrivate(facts) && !m_rules.keepText;
+    mask(facts);
+    const bool secret = isPrivate(facts) && !m_rules.keepText && !(entry && entry->value("kept"_L1).toBool());
     if (secret) {
         forget(facts);
     }
@@ -454,7 +547,8 @@ void Service::record(const QJsonObject &said)
         };
         const QJsonArray all = m_store.all();
         for (const QJsonValue &value : all) {
-            if (isSame(value.toObject(), facts) && dayOf(value["updated"_L1].toInteger()) == dayOf(created)) {
+            // (what he has put off stays as it is: this one is news)
+            if (!value.toObject().contains("until"_L1) && isSame(value.toObject(), facts) && dayOf(value["updated"_L1].toInteger()) == dayOf(created)) {
                 QJsonObject again = value.toObject();
                 m_store.remove(again.value("id"_L1).toString());
                 again.insert("count"_L1, again.value("count"_L1).toInt(1) + 1);
@@ -489,7 +583,10 @@ void Service::Closed(const QString &key)
     rest();
     QJsonObject *entry = m_store.byKey(key);
     // (closing the popup of something that is followed only hides the popup)
-    if (entry && !entry->contains("watch"_L1)) {
+    if (entry && (Store::isChosen(*entry) || entry->value("bell"_L1).toString() == key)) {
+        untieChosen(*entry, key);
+        changed();
+    } else if (entry && !entry->contains("watch"_L1)) {
         untie(*entry, key);
         if (entry->value("count"_L1).toInt() < 1) {
             m_store.remove(entry->value("id"_L1).toString());
@@ -510,6 +607,9 @@ void Service::DismissAll(const QStringList &ids)
         if (QJsonObject *entry = m_store.byId(id); entry && entry->value("state"_L1) != "ignored"_L1) {
             if (Store::isOpen(*entry)) {
                 entry->insert("state"_L1, "ignored"_L1);
+                // (out of sight it must not hold one of the places there are)
+                entry->remove("pinned"_L1);
+                entry->remove("until"_L1);
             } else {
                 m_store.remove(id);
             }
@@ -577,13 +677,25 @@ void Service::SetRule(const QString &name, const QDBusVariant &value)
         m_rules.keepText = v.toBool();
         if (!m_rules.keepText) {
             m_store.forEach([](QJsonObject &entry) {
-                if (isPrivate(entry)) {
+                if (isPrivate(entry) && !entry.value("kept"_L1).toBool()) {
                     forget(entry);
                 }
             });
         }
     } else if (name == "keepSilent"_L1) {
         m_rules.keepSilent = v.toBool();
+    } else if (const QString answer = v.toString(); name == "keepChosen"_L1 && (answer == "yes"_L1 || answer == "no"_L1 || answer == "ask"_L1)) {
+        m_rules.keepChosen = answer;
+        if (answer != "yes"_L1) {
+            m_store.forEach([this](QJsonObject &entry) {
+                if (entry.contains("kept"_L1)) {
+                    entry.remove("kept"_L1);
+                    if (!m_rules.keepText) {
+                        forget(entry);
+                    }
+                }
+            });
+        }
     } else {
         sendErrorReply(QDBusError::InvalidArgs, u"no such rule: "_s + name);
         return;
@@ -591,6 +703,192 @@ void Service::SetRule(const QString &name, const QDBusVariant &value)
     m_rules.save();
     m_store.age(m_rules, nowMs());
     changed();
+    rest();
+}
+
+// --- what he pins, puts off, silences and moves
+
+QJsonObject *Service::find(const QString &which)
+{
+    QJsonObject *entry = m_store.byId(which);
+    entry = entry ? entry : m_store.byKey(which);
+    const QString state = entry ? entry->value("state"_L1).toString() : QString();
+    return state == "ignored"_L1 || state == "hushed"_L1 ? nullptr : entry;
+}
+
+// the words of a private one, if he agreed. (Those of the others are there already)
+void Service::keepWords(QJsonObject &entry, const QString &words)
+{
+    if (words.isEmpty() || m_rules.keepChosen != "yes"_L1 || !isPrivate(entry) || entry.contains("watch"_L1)) {
+        return;
+    }
+    QJsonObject facts = kept(QJsonDocument::fromJson(words.toUtf8()).object());
+    if (facts.value("title"_L1).toString().isEmpty() && facts.value("text"_L1).toString().isEmpty()) {
+        return;
+    }
+    mask(facts);
+    for (const QLatin1StringView name : {"title"_L1, "text"_L1, "urls"_L1}) {
+        entry.insert(name, facts.value(name));
+    }
+    entry.insert("kept"_L1, true);
+}
+
+void Service::letGo(QJsonObject &entry)
+{
+    if (entry.contains("kept"_L1) && !Store::isChosen(entry) && !entry.contains("back"_L1)) {
+        entry.remove("kept"_L1);
+        if (!m_rules.keepText) {
+            forget(entry);
+        }
+    }
+}
+
+QString Service::Pin(const QString &which, bool on, const QString &words)
+{
+    rest();
+    QJsonObject *entry = find(which);
+    if (!entry) {
+        return u"gone"_s;
+    }
+    if (on && !entry->contains("pinned"_L1) && m_store.count("pinned"_L1) >= Store::MostPinned) {
+        return u"full"_s;
+    }
+    const QJsonObject before = *entry;
+    if (on) {
+        entry->insert("pinned"_L1, true);
+        keepWords(*entry, words);
+    } else {
+        entry->remove("pinned"_L1);
+        letGo(*entry);
+    }
+    if (*entry != before) {
+        changed();
+    }
+    return u"done"_s;
+}
+
+QString Service::PutOff(const QString &which, qlonglong until, const QString &words)
+{
+    QJsonObject *entry = find(which);
+    if (!entry) {
+        return u"gone"_s;
+    }
+    const qint64 now = nowMs();
+    if (until > 0 && until <= now) {
+        return u"past"_s;
+    }
+    if (until > 0 && !entry->contains("until"_L1) && m_store.count("until"_L1) >= Store::MostPutOff) {
+        return u"full"_s;
+    }
+    const QJsonObject before = *entry;
+    if (until > 0) {
+        // (a year is as good as never)
+        entry->insert("until"_L1, qMin<qint64>(until, now + 366 * 86400000LL));
+        entry->remove("ring"_L1);
+        keepWords(*entry, words);
+    } else {
+        entry->remove("until"_L1);
+        letGo(*entry);
+    }
+    if (*entry != before) {
+        changed();
+    }
+    moments();
+    rest();
+    return u"done"_s;
+}
+
+bool Service::Ring(const QString &which)
+{
+    rest();
+    QJsonObject *entry = m_store.byId(which);
+    if (!entry || !entry->contains("ring"_L1)) {
+        return false;
+    }
+    entry->remove("ring"_L1);
+    // (nobody was there to say so when its time came: it is new to him now)
+    entry->insert("back"_L1, nowMs());
+    changed();
+    return true;
+}
+
+// What has come by now, and when to look again
+void Service::moments()
+{
+    const qint64 now = nowMs();
+    qint64 next = 0;
+    const auto wait = [&next](qint64 moment) {
+        next = next == 0 ? moment : qMin(next, moment);
+    };
+    bool any = false;
+    const QJsonArray all = m_store.all();
+    for (const QJsonValue &value : all) {
+        const qint64 until = value["until"_L1].toInteger();
+        if (until > now) {
+            wait(until);
+        } else if (until > 0) {
+            const QString id = value["id"_L1].toString();
+            QJsonObject *entry = m_store.byId(id);
+            entry->remove("until"_L1);
+            entry->insert("back"_L1, now);
+            // (what is better meanwhile is only in the list again)
+            if (!entry->contains("watch"_L1) || entry->value("state"_L1) == "open"_L1) {
+                entry->insert("ring"_L1, true);
+            }
+            m_store.toFront(id);
+            any = true;
+        }
+    }
+    const bool over = m_programs.silenced.removeIf([now](auto it) {
+        return it.value().until <= now;
+    }) > 0;
+    for (const Programs::Silence &silence : std::as_const(m_programs.silenced)) {
+        wait(silence.until);
+    }
+    if (over) {
+        m_programs.save();
+    }
+    if (any || over) {
+        changed(any);
+    }
+    m_alarm.set(next > 0 ? next - ahead() : 0);
+}
+
+void Service::Silence(const QString &program, const QString &name, qlonglong until)
+{
+    const qint64 now = nowMs();
+    if (program.isEmpty() || program.size() > 200 || (until > now && m_programs.silenced.size() >= Programs::Most)) {
+        sendErrorReply(QDBusError::InvalidArgs, u"no program, or too many of them"_s);
+        return;
+    }
+    if (until > now) {
+        m_programs.silenced.insert(program, {name.left(200), qMin<qint64>(until, now + 366 * 86400000LL)});
+    } else {
+        m_programs.silenced.remove(program);
+    }
+    m_programs.save();
+    changed(false);
+    moments();
+    rest();
+}
+
+void Service::SetCategory(const QString &program, const QString &event, const QString &category)
+{
+    const bool word = std::ranges::all_of(category, [](QChar c) {
+        return c >= u'a' && c <= u'z';
+    });
+    if (program.isEmpty() || program.size() > 200 || event.size() > 200 || !word || category.size() > 20) {
+        sendErrorReply(QDBusError::InvalidArgs, u"no program, or no such category"_s);
+        return;
+    }
+    const QString key = event.isEmpty() ? program : program + u'|' + event;
+    if (category.isEmpty()) {
+        m_programs.categories.remove(key);
+    } else if (m_programs.categories.contains(key) || m_programs.categories.size() < Programs::Most) {
+        m_programs.categories.insert(key, category);
+    }
+    m_programs.save();
+    changed(false);
     rest();
 }
 

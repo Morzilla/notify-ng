@@ -150,8 +150,21 @@ PlasmaCore.ToolTipArea {
             radius: height / 2
             x: Math.round(parent.width * 0.78 - width / 2)
             y: Math.round(-height * 0.22)
+            color: bell.dark ? "#f4ad6b" : "#b85f14"
             // (dark enough under white digits in every accent)
-            color: number ? Qt.hsla(Math.max(0, Kirigami.Theme.highlightColor.hslHue), Math.min(0.62, Kirigami.Theme.highlightColor.hslSaturation), 0.42, 1) : bell.dark ? "#f4ad6b" : "#b85f14"
+            gradient: number ? plate : null
+            Gradient {
+                id: plate
+                orientation: Gradient.Horizontal
+                GradientStop {
+                    position: 0
+                    color: Notifications.NgLook.plateOf(Kirigami.Theme.highlightColor)
+                }
+                GradientStop {
+                    position: 1
+                    color: Notifications.NgLook.plateEndOf(Kirigami.Theme.highlightColor)
+                }
+            }
             Text {
                 id: digits
                 anchors.centerIn: parent

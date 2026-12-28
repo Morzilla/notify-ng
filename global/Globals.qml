@@ -795,7 +795,7 @@ QtObject {
             property bool settled: false
             property bool landed: false
             readonly property bool inSight: globals.columnShown && !globals.columnCovered && landed && !goesOn
-            readonly property bool held: globals.columnShown ? !settled || (landed && !(globals.columnCovered && isCritical && !taken)) : taken
+            readonly property bool held: hushed || (globals.columnShown ? !settled || (landed && !(globals.columnCovered && isCritical && !taken)) : taken)
             onInSightChanged: if (inSight) {
                 taken = true;
             }
@@ -803,10 +803,25 @@ QtObject {
                 taken = false;
             }
             onHeldChanged: Qt.callLater(globals.positionPopups)
+
+            // NG: its program is silenced for a while (NgHistory.silence): it goes into the history without a popup, as if its time were
+            // over, so that nothing comes up when the silence ends. What is critical, jobs, and what he asked to be reminded of do come
+            readonly property bool hushed: {
+                Notifications.NgHistory.silenced;
+                return type === NotificationManager.Notifications.NotificationType && urgency !== NotificationManager.Notifications.CriticalUrgency
+                    && !(model.hints ?? {})["x-ng-entry"]
+                    && Notifications.NgHistory.isSilenced(Notifications.NgHistory.programOf(desktopEntry, notifyRcName, applicationName));
+            }
+            onHushedChanged: Qt.callLater(hush)
+            function hush() {
+                if (hushed) {
+                    popup.expired();
+                }
+            }
             // (its time goes on as if it were on the screen)
             property Timer heldTimer: Timer {
                 interval: Math.max(1, popup.effectiveTimeout)
-                running: popup.held && popup.taken && popup.effectiveTimeout > 0
+                running: popup.held && !popup.hushed && popup.taken && popup.effectiveTimeout > 0
                 onTriggered: popup.expired()
             }
 
@@ -882,6 +897,13 @@ QtObject {
                 onDismissClicked: model.dismissed = true
                 onConfigureClicked: globals.popupNotificationsModel.configure(globals.popupNotificationsModel.index(index, 0))
                 onDefaultActionInvoked: {
+                    // NG: it says that something put off is back (NgHistory.ring): the column has it
+                    if (model.hints?.["x-ng-entry"]) {
+                        const back = model.hints["x-ng-entry"];
+                        globals.popupNotificationsModel.close(globals.popupNotificationsModel.index(index, 0));
+                        Notifications.NgHistory.returned(back);
+                        return;
+                    }
                     if (defaultActionFallbackWindowIdx) {
                         if (!defaultActionFallbackWindowIdx.valid) {
                             console.warn("Failed fallback notification activation as window no longer exists");
@@ -1012,6 +1034,10 @@ QtObject {
             globals.positionPopups();
             object.visible = object.visible || !object.held;
             Qt.callLater(globals.settle);
+            if (object.hushed) {
+                Qt.callLater(object.hush);
+                return;
+            }
             globals.popupNotificationsModel.playSoundHint(globals.popupNotificationsModel.index(index, 0));
         }
         onObjectRemoved: (index, object) => {

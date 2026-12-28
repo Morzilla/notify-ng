@@ -272,7 +272,7 @@ FocusScope {
             radius: NgLook.px(16)
             color: NgLook.control
             border.width: 1
-            border.color: NgLook.rim
+            border.color: NgLook.keyRim
             readonly property size pixels: shots.sizeOf(shots.shot)
             readonly property real roomX: width - NgLook.px(12)
             readonly property real roomY: height - NgLook.px(12)

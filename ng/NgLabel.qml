@@ -11,6 +11,8 @@ Text {
     property bool small: false
 
     color: small ? NgLook.soft : NgLook.ink
+    style: NgLook.halo && color.hslLightness > 0.5 ? Text.Outline : Text.Normal
+    styleColor: Qt.rgba(0, 0, 0, 32 / 255)
     font.family: NgLook.family
     font.pixelSize: NgLook.px(small ? 12 : 13)
     elide: Text.ElideRight

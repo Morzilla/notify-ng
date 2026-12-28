@@ -10,6 +10,8 @@ import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 
+import plasma.applet.org.morzilla.ngnotify as Notifications
+
 RowLayout {
     id: notificationHeading
 
@@ -30,7 +32,8 @@ RowLayout {
         id: applicationNameLabel
         Layout.fillWidth: true
         level: 5
-        opacity: 0.9
+        // NG: (its heading has the scheme's colours for headings, and a paler text could not be read on every accent)
+        color: Notifications.NgLook.ink
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
         maximumLineCount: 2

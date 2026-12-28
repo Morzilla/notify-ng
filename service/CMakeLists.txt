@@ -13,7 +13,7 @@ find_package(KF6 6.0 REQUIRED COMPONENTS Auth)
 
 # ng-notifyd: what was notified and how it stands now, for the panel and any other program (session bus, org.ng.Notify1;
 # started by the bus when called, gone when nothing is open and nobody asks)
-add_executable(ng-notifyd src/main.cpp src/service.cpp src/store.cpp src/watchers.cpp)
+add_executable(ng-notifyd src/main.cpp src/alarm.cpp src/codes.cpp src/service.cpp src/store.cpp src/watchers.cpp)
 target_link_libraries(ng-notifyd PRIVATE Qt6::Core Qt6::DBus KF6::AuthCore)
 install(TARGETS ng-notifyd DESTINATION ${KDE_INSTALL_BINDIR})
 configure_file(data/org.ng.Notify1.service.in org.ng.Notify1.service @ONLY)

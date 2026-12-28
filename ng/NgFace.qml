@@ -25,7 +25,7 @@ Item {
         visible: !face.entry.face
         color: NgLook.control
         border.width: 1
-        border.color: NgLook.rim
+        border.color: NgLook.keyRim
     }
     Kirigami.Icon {
         anchors.centerIn: parent

@@ -196,7 +196,7 @@ ColumnLayout {
             }
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                opacity: 0.75
+                opacity: 0.85
                 font: Kirigami.Theme.smallFont
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
@@ -255,6 +255,7 @@ ColumnLayout {
 
         PlasmaComponents3.Button {
             id: otherFileActionsButton
+            Kirigami.Theme.textColor: Notifications.NgLook.ink
             height: Math.max(implicitHeight, openButton.implicitHeight)
             icon.name: "application-menu-symbolic"
             checkable: true
@@ -285,6 +286,7 @@ ColumnLayout {
 
         PlasmaComponents3.Button {
             id: openButton
+            Kirigami.Theme.textColor: Notifications.NgLook.ink
             width: Math.min(implicitWidth, jobItem.width - otherFileActionsButton.width - fileActionsRow.spacing)
             height: Math.max(implicitHeight, otherFileActionsButton.implicitHeight)
             text: i18nd("plasma_applet_org.kde.plasma.notifications", "Open")

@@ -42,6 +42,7 @@ plasma_add_applet(org.morzilla.ngnotify
     RESOURCES
         main.xml
     CPP_SOURCES
+        cpp/auroralights.h
         cpp/columnwindow.cpp cpp/columnwindow.h
         cpp/draghelper.cpp cpp/draghelper.h
         cpp/fileinfo.cpp cpp/fileinfo.h
@@ -53,9 +54,12 @@ plasma_add_applet(org.morzilla.ngnotify
         cpp/nghistory.cpp cpp/nghistory.h
         cpp/ngjobbridge.cpp cpp/ngjobbridge.h
         cpp/ngnotifyapplet.cpp cpp/ngnotifyapplet.h
+        cpp/ngsort.cpp cpp/ngsort.h
+        service/src/codes.cpp service/src/codes.h
         cpp/notificationwindow.cpp cpp/notificationwindow.h
         cpp/roundwindow.cpp cpp/roundwindow.h
         cpp/stocknotifications.cpp cpp/stocknotifications.h
+        cpp/themeaccent.cpp cpp/themeaccent.h
         cpp/thumbnailer.cpp cpp/thumbnailer.h
         cpp/windowshape.cpp cpp/windowshape.h
 )
@@ -65,8 +69,8 @@ target_include_directories(org.morzilla.ngnotify PRIVATE ${CMAKE_CURRENT_SOURCE_
 set_source_files_properties(global/Globals.qml ng/NgLook.qml PROPERTIES QT_QML_SINGLETON_TYPE ON)
 foreach(dir components delegates global ng)
     file(GLOB sources CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${dir}/*.qml)
-    # (the signs of the three kinds on the rail)
-    file(GLOB pictures CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${dir}/kind-*.svg)
+    # (the signs of the categories, and of the commands)
+    file(GLOB pictures CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${dir}/*.svg)
     ecm_target_qml_sources(org.morzilla.ngnotify SOURCES ${sources} PATH ${dir} RESOURCES ${pictures})
 endforeach()
 
@@ -110,5 +114,12 @@ target_link_libraries(org.morzilla.ngnotify PRIVATE
 
 # ng-notifyd: the history on the disk
 add_subdirectory(service)
+
+# what sorts the notifications and finds the codes in them, tried by itself (service/tests/run.py is for ng-notifyd)
+option(NG_TESTS "Build the unit tests" OFF)
+if(NG_TESTS)
+    enable_testing()
+    add_subdirectory(tests/unit)
+endif()
 
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)

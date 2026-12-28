@@ -166,6 +166,16 @@ PlasmoidItem {
         }
     }
 
+    // (a click on the popup that says something is back)
+    readonly property Connections returns: Connections {
+        target: Notifications.NgHistory
+        function onReturned(id) {
+            if (Notifications.Globals.plasmoidItem === root) {
+                root.openColumn(false, false);
+            }
+        }
+    }
+
     // @p keyed: with the keyboard, which then shows where it is
     function openColumn(quietly: bool, keyed: bool) {
         if (column.shown) {

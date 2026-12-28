@@ -117,6 +117,8 @@ BaseDelegate {
         Layout.column: delegateRoot.__firstColumn
         Layout.columnSpan: icon.visible || ngPercentage.visible ? 1 : 2
         level: delegateRoot.ngBigJob ? 1 : 4
+        // (Breeze NG gives titles the accent, if he wants it so: dark or light enough for this glass)
+        color: Notifications.NgLook.readable(Kirigami.Theme.textColor)
         modelInterface: delegateRoot.modelInterface
 
         KQuickControlsAddons.MouseEventListener {
