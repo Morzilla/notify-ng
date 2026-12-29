@@ -12,6 +12,10 @@
             <label>The open column takes its width from the desktop: maximized windows get narrower, and it stays until it is closed. Off: it lies over the windows and goes with a click elsewhere.</label>
             <default>false</default>
         </entry>
+        <entry name="breadth" type="Int">
+            <label>How wide the column is, in logical pixels (0: as it comes). Set by pulling its edge.</label>
+            <default>0</default>
+        </entry>
         <entry name="open" type="Bool">
             <label>The column that takes its width from the desktop was open: it is again at the next login.</label>
             <default>false</default>

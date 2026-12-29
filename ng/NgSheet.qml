@@ -23,6 +23,9 @@ FocusScope {
     signal closeRequested
     signal settingsRequested
     signal modeChosen(bool reserves)
+    signal breadthAsked(real breadth)
+    signal breadthChosen
+    signal breadthReset
 
     LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
@@ -248,6 +251,13 @@ FocusScope {
             rows: sheet.rows
             settings: sheet.settings
             shown: sheet.frame.shown
+        }
+        NgGrip {
+            height: parent.height
+            frame: sheet.frame
+            onAsked: breadth => sheet.breadthAsked(breadth)
+            onFinished: sheet.breadthChosen()
+            onResetRequested: sheet.breadthReset()
         }
     }
 }

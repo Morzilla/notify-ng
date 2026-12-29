@@ -34,6 +34,8 @@ class ColumnWindow : public PlasmaQuick::PlasmaWindow
     Q_PROPERTY(int breadth MEMBER m_breadth WRITE setBreadth NOTIFY breadthChanged)
     /** Its width is taken from the maximized windows. Otherwise it lies over them, and goes when one clicks elsewhere. */
     Q_PROPERTY(bool reserves MEMBER m_reserves WRITE setReserves NOTIFY reservesChanged)
+    /** He is pulling its edge: the other windows get their new width when he lets it go. */
+    Q_PROPERTY(bool pulled MEMBER m_pulled WRITE setPulled NOTIFY pulledChanged)
     Q_PROPERTY(bool onLeft READ onLeft NOTIFY locationChanged)
     /** It is open (also for the moment in which its surface is made anew). */
     Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
@@ -51,6 +53,7 @@ public:
     void setLocation(Plasma::Types::Location location);
     void setBreadth(int breadth);
     void setReserves(bool reserves);
+    void setPulled(bool pulled);
     bool onLeft() const;
     bool shown() const;
     bool panelThere() const;
@@ -70,6 +73,7 @@ Q_SIGNALS:
     void locationChanged();
     void breadthChanged();
     void reservesChanged();
+    void pulledChanged();
     void shownChanged();
     void panelThereChanged();
     void ratioChanged();
@@ -96,6 +100,8 @@ private:
     Plasma::Types::Location m_location = Plasma::Types::Floating;
     int m_breadth = 400;
     bool m_reserves = false;
+    bool m_pulled = false;
+    int m_zone = 0;
     bool m_shown = false;
     bool m_waits = false;
     bool m_remapping = false;

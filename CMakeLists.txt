@@ -57,6 +57,7 @@ plasma_add_applet(org.morzilla.ngnotify
         cpp/ngsort.cpp cpp/ngsort.h
         service/src/codes.cpp service/src/codes.h
         cpp/notificationwindow.cpp cpp/notificationwindow.h
+        cpp/pointersteps.cpp cpp/pointersteps.h
         cpp/roundwindow.cpp cpp/roundwindow.h
         cpp/stocknotifications.cpp cpp/stocknotifications.h
         cpp/themeaccent.cpp cpp/themeaccent.h
@@ -79,6 +80,7 @@ qt_generate_wayland_protocol_client_sources(org.morzilla.ngnotify
     FILES
         "${PLASMA_WAYLAND_PROTOCOLS_DIR}/plasma-shell.xml"
         "${Wayland_DATADIR}/wayland.xml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/protocols/relative-pointer-unstable-v1.xml"
 )
 
 ecm_qt_declare_logging_category(org.morzilla.ngnotify
@@ -110,6 +112,7 @@ target_link_libraries(org.morzilla.ngnotify PRIVATE
     Plasma::PlasmaQuick
     PW::LibNotificationManager
     Wayland::Client
+    Qt6::WaylandClient
 )
 
 # ng-notifyd: the history on the disk
