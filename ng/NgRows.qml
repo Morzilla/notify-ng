@@ -366,6 +366,20 @@ QtObject {
             onUpdatedChanged: later()
             onJobStateChanged: later()
             onPercentageChanged: root.stepped(row)
+            // how fast it went (nothing for what is not a job)
+            readonly property NgTrack track: NgTrack {}
+            readonly property Connections counting: Connections {
+                target: row.isRunning ? row.jobDetails : null
+                function onProcessedBytesChanged() {
+                    row.counted();
+                }
+                function onSpeedChanged() {
+                    row.counted();
+                }
+            }
+            function counted() {
+                track.put(Number(jobDetails.processedBytes), Number(jobDetails.totalBytes), Number(jobDetails.speed));
+            }
             onActionNamesChanged: root.changed()
             onUrlsChanged: later()
             Component.onCompleted: later()

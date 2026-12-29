@@ -588,6 +588,7 @@ FocusScope {
                     entry.unit = "%";
                 }
                 entry.progress = row.percentage;
+                entry.track = row.track;
                 if (row.suspendable) {
                     entry.buttons.push(paused ? { id: "resume", round: true, symbol: "media-playback-start-symbolic", label: t("Resume", "Riprendi") } : { id: "pause", round: true, symbol: "media-playback-pause-symbolic", label: t("Pause", "Pausa") });
                 }
