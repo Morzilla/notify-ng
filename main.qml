@@ -218,7 +218,10 @@ PlasmoidItem {
         title: root.t("Notifications", "Notifiche")
         location: Plasmoid.location
         reserves: Plasmoid.configuration.reserve
-        breadth: Math.min(Notifications.NgLook.px(400), Math.round(root.Screen.width * 0.8))
+        // (as wide as he pulled it, never so narrow that its head does not fit)
+        property int wanted: 0
+        readonly property int asked: wanted > 0 ? wanted : Plasmoid.configuration.breadth
+        breadth: Math.min(asked > 0 ? Math.max(Notifications.NgLook.px(360), Math.min(asked, Notifications.NgLook.px(900))) : Notifications.NgLook.px(400), Math.round(root.Screen.width * (asked > 0 ? 0.6 : 0.8)))
         // (at the login it is not open yet, and has to be)
         onReservesChanged: if (shown || !reserves) {
             root.remember(shown);
@@ -242,6 +245,14 @@ PlasmoidItem {
                 rows: ngRows
                 settings: notificationSettings
                 onCloseRequested: root.closeColumn()
+                onBreadthAsked: breadth => column.wanted = Math.round(breadth)
+                onBreadthChosen: {
+                    if (column.wanted > 0) {
+                        Plasmoid.configuration.breadth = column.breadth;
+                    }
+                    column.wanted = 0;
+                }
+                onBreadthReset: Plasmoid.configuration.breadth = 0
                 onModeChosen: reserves => root.setMode(reserves)
                 onSettingsRequested: {
                     if (!column.reserves) {

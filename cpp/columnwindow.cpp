@@ -117,6 +117,15 @@ void ColumnWindow::setReserves(bool reserves)
     }
 }
 
+void ColumnWindow::setPulled(bool pulled)
+{
+    if (pulled != m_pulled) {
+        m_pulled = pulled;
+        Q_EMIT pulledChanged();
+        place();
+    }
+}
+
 bool ColumnWindow::onLeft() const
 {
     return m_location == Plasma::Types::RightEdge;
@@ -177,7 +186,12 @@ void ColumnWindow::place()
     m_layer->setMargins(QMargins(0, top ? more : 0, 0, top ? 0 : more));
     m_layer->setAnchors(Layer::Anchors(Layer::AnchorTop | Layer::AnchorBottom | (onLeft() ? Layer::AnchorLeft : Layer::AnchorRight)));
     m_layer->setExclusiveEdge(onLeft() ? Layer::AnchorLeft : Layer::AnchorRight);
-    m_layer->setExclusiveZone(m_reserves ? m_breadth : 0);
+    if (!m_reserves) {
+        m_zone = 0;
+    } else if (!m_pulled || m_zone == 0) {
+        m_zone = m_breadth;
+    }
+    m_layer->setExclusiveZone(m_zone);
     m_layer->setDesiredSize(QSize(m_breadth, 0));
 
     // Round corners only where it touches nothing: over a panel that floats there is the desktop

@@ -11,3 +11,9 @@ path = ["README.md", "docs/**", "ng/*.svg", "main.xml", "osd/qmldir", "*.sh", "f
 SPDX-FileCopyrightText = "2026 Morzilla"
 SPDX-License-Identifier = "GPL-2.0-or-later"
 precedence = "closest"
+
+[[annotations]]
+path = ["protocols/relative-pointer-unstable-v1.xml"]
+SPDX-FileCopyrightText = ["2014 Jonas Ådahl", "2015 Red Hat Inc."]
+SPDX-License-Identifier = "MIT"
+precedence = "closest"

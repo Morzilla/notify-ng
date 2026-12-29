@@ -17,13 +17,16 @@ Rectangle {
     required property var entry
     required property Item page
     readonly property bool hero: entry.gauge !== undefined
-    readonly property real lead: hero || entry.figure ? figure.width : NgLook.px(entry.picture ? 64 : 34)
+    readonly property real lead: works ? NgLook.px(46) + (charted ? 0 : figure.width + NgLook.px(12)) : hero || entry.figure ? figure.width : NgLook.px(entry.picture ? 64 : 34)
     // the buttons go under the words when they are wide, or the title would be cut beside them
     readonly property bool narrow: actions.implicitWidth > width * 0.33 || (actions.implicitWidth > 0 && title.implicitWidth + time.implicitWidth + lead + actions.implicitWidth + NgLook.px(66) > width)
     // the keyboard is in it (a card without a button is reached with Tab itself)
     readonly property bool holding: page.holds(card)
     readonly property bool over: hover.hovered && !page.menuOpen
     readonly property bool hot: over || (page.byKeys && holding) || (page.menuKey.length > 0 && page.menuKey === entry.key)
+    // a job at work: its icon with how far it is around it, and how fast it goes once that is known
+    readonly property bool works: entry.progress !== undefined
+    readonly property bool charted: works && !!entry.track?.drawn
     readonly property bool runs: (entry.rows ?? []).some(row => row.isRunning)
     readonly property alias replying: field.typing
     // no line of it is cut
@@ -74,11 +77,19 @@ Rectangle {
         RowLayout {
             spacing: NgLook.px(12)
 
+            Loader {
+                active: card.works
+                visible: active
+                Layout.alignment: Qt.AlignVCenter
+                sourceComponent: NgRing {
+                    entry: card.entry
+                }
+            }
             NgFigure {
                 id: figure
                 Accessible.ignored: true
                 Layout.preferredWidth: card.hero ? -1 : Math.max(implicitWidth, NgLook.px(54))
-                visible: !!card.entry.figure
+                visible: !!card.entry.figure && !card.charted
                 value: card.entry.figure ?? ""
                 unit: card.entry.unit ?? ""
                 size: card.hero ? 44 : 26
@@ -86,7 +97,7 @@ Rectangle {
             }
             // who wrote, or the program
             NgFace {
-                visible: !card.entry.figure && !card.entry.picture && !card.entry.wrong
+                visible: !card.works && !card.entry.figure && !card.entry.picture && !card.entry.wrong
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: NgLook.px(2)
                 entry: card.entry
@@ -198,7 +209,7 @@ Rectangle {
             }
         }
         NgGauge {
-            visible: card.hero || card.entry.progress !== undefined
+            visible: card.hero || (card.works && !card.charted)
             Layout.fillWidth: true
             Layout.rightMargin: NgLook.px(6)
             Layout.topMargin: card.hero ? NgLook.px(2) : -NgLook.px(3)
@@ -206,6 +217,18 @@ Rectangle {
             peak: card.entry.gauge?.peak ?? 0
             mark: card.entry.gauge?.mark ?? 0
             wrong: !!card.entry.wrong
+        }
+        Loader {
+            active: card.charted
+            visible: active
+            Layout.fillWidth: true
+            Layout.rightMargin: NgLook.px(6)
+            Layout.bottomMargin: NgLook.px(3)
+            sourceComponent: NgSpeed {
+                track: card.entry.track
+                figure: card.entry.figure ?? ""
+                paused: !card.entry.running
+            }
         }
         Flow {
             id: foot
